@@ -5788,26 +5788,37 @@
                 clearFile();
 
                 const startTime = Date.now();
+                // The response clock starts at the first streamed token, not when
+                // the request is sent, so it measures how long the bot is actually
+                // responding rather than how long the user waited for it to begin.
+                let responseStartTime = null;
+                let streamText = '';
+                let streamRow = null;
+                let streamTarget = null;
+                let renderer = null;
+                let savedAi = false;
+
                 const loadingDiv = document.createElement('div');
                 loadingDiv.id = 'loading-indicator';
                 loadingDiv.className = 'flex flex-col items-start message-appear';
                 loadingDiv.innerHTML = `<div class="surface-soft rounded-xl p-3.5 flex items-center gap-3"><div class="ai-core"><div class="core-center"></div><div class="core-ring ring-1"></div><div class="core-ring ring-2"></div></div><span class="timer-text text-xs italic font-medium" style="color: var(--text-muted);">Yanai is thinking... 0s</span></div>`;
                 document.getElementById('messages').appendChild(loadingDiv);
 
+                // One ticker drives both phases: the wait indicator before the
+                // first token, then the live counter attached to the reply.
                 timerInterval = setInterval(() => {
-                    const elapsed = Math.floor((Date.now() - startTime) / 1000);
-                    const timerSpan = loadingDiv.querySelector('.timer-text');
-                    if (timerSpan) timerSpan.innerText = `Yanai is thinking... ${elapsed}s`;
-                }, 1000);
+                    if (responseStartTime === null) {
+                        const elapsed = Math.floor((Date.now() - startTime) / 1000);
+                        const timerSpan = loadingDiv.querySelector('.timer-text');
+                        if (timerSpan) timerSpan.innerText = `Yanai is thinking... ${elapsed}s`;
+                    } else {
+                        const live = streamRow ? streamRow.querySelector('.stream-timer') : null;
+                        if (live) live.textContent = `${((Date.now() - responseStartTime) / 1000).toFixed(1)}s`;
+                    }
+                }, 200);
 
                 let timedOut = false;
                 const timeoutId = setTimeout(() => { timedOut = true; controller.abort(); }, 120000);
-
-                let streamText = '';
-                let streamRow = null;
-                let streamTarget = null;
-                let renderer = null;
-                let savedAi = false;
 
                 const ensureStreamTarget = () => {
                     if (streamRow) return;
@@ -5817,7 +5828,7 @@
                     streamRow.dataset.role = 'ai';
                     streamRow.innerHTML = `<div class="max-w-[92%] w-full py-1 ai-msg leading-relaxed">
                         <div class="prose-ai"></div>
-                        <div class="stream-meta-slot"></div>
+                        <div class="stream-meta-slot"><div class="msg-meta"><span class="stream-timer">0.0s</span><span class="dot"></span><span>responding…</span></div></div>
                     </div>`;
                     document.getElementById('messages').appendChild(streamRow);
                     streamTarget = streamRow.querySelector('.prose-ai');
@@ -5827,6 +5838,7 @@
 
                 const onDelta = (delta) => {
                     if (!delta) return;
+                    if (responseStartTime === null) responseStartTime = Date.now();
                     clearTimeout(timeoutId);
                     ensureStreamTarget();
                     streamText += delta;
@@ -5841,7 +5853,9 @@
                     }
                     if (streamTarget) enhanceRenderedContent(streamTarget);
 
-                    const durationMs = Math.max(0, Date.now() - startTime);
+                    // Measure from the first token when streaming began; fall back
+                    // to the request start for providers that return whole replies.
+                    const durationMs = Math.max(0, Date.now() - (responseStartTime === null ? startTime : responseStartTime));
                     const tokens = estimateTokens(streamText);
                     const meta = {
                         durationMs,
