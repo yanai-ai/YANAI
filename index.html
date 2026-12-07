@@ -948,7 +948,7 @@
                                 </li>
                                 <li class="flex items-start gap-3">
                                     <span class="step-badge">2</span>
-                                    <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed"><span class="font-semibold text-slate-700 dark:text-slate-200">Choose a model.</span> Open the model menu at the bottom of the message box. Models are grouped by provider.</p>
+                                    <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed"><span class="font-semibold text-slate-700 dark:text-slate-200">Choose a model.</span> Auto is selected by default and picks the best model for each message. Open the model menu to pin a specific model instead.</p>
                                 </li>
                                 <li class="flex items-start gap-3">
                                     <span class="step-badge">3</span>
@@ -962,8 +962,8 @@
                             <div class="rounded-xl p-4 surface-soft space-y-4">
                                 <label class="flex items-start justify-between gap-4 cursor-pointer">
                                     <span class="min-w-0">
-                                        <span class="block text-xs font-semibold" style="color: var(--text-primary);">Auto-select the best model</span>
-                                        <span class="block text-[11px] leading-relaxed mt-0.5" style="color: var(--text-secondary);">Picks a vision, reasoning, or fast model for each message. You can still choose manually from the composer.</span>
+                                        <span class="block text-xs font-semibold" style="color: var(--text-primary);">Auto model <span style="color: var(--text-muted); font-weight: 500;">(recommended)</span></span>
+                                        <span class="block text-[11px] leading-relaxed mt-0.5" style="color: var(--text-secondary);">Picks a vision, reasoning, or fast model for each message. Choosing a specific model in the composer turns Auto off and keeps that model.</span>
                                     </span>
                                     <span class="switch"><input type="checkbox" id="setting-auto-model" onchange="setAutoModel(this.checked)"><span class="switch-track"></span></span>
                                 </label>
@@ -988,7 +988,7 @@
                                     <input type="url" id="setting-search-proxy" placeholder="https://yanai-search.example.workers.dev" autocomplete="off" class="field flex-1" oninput="setSearchProxy(this.value)" onblur="setSearchProxy(this.value, true)">
                                     <button type="button" onclick="testSearchProxy()" id="test-search-proxy" class="btn-secondary btn-sm flex-none">Test</button>
                                 </div>
-                                <p class="text-[10px] leading-relaxed">Web search works without a proxy using keyless public sources (Wikipedia, Wikinews, Hacker News, Stack Exchange, Crossref). Add a Cloudflare Worker URL for broader, fresher results. The search API key stays inside the worker, never in this page. Deploy steps are in the <code>worker/</code> folder.</p>
+                                <p class="text-[10px] leading-relaxed">Web search is on by default and works without a proxy using keyless public sources (Wikipedia, Wikinews, Hacker News, Stack Exchange, Crossref). Add a Cloudflare Worker URL for broader, fresher results. The search API key stays inside the worker, never in this page. Deploy steps are in the <code>worker/</code> folder.</p>
                             </div>
                         </section>
 
@@ -1439,7 +1439,7 @@
                             </button>
                             <div class="relative min-w-0">
                                 <button id="composer-model-btn" type="button" onclick="toggleModelMenu()" aria-haspopup="listbox" aria-expanded="false" aria-label="Choose model" class="composer-btn max-w-[46vw] sm:max-w-[19rem]">
-                                    <span id="composer-model-label" class="truncate">Nvidia Nemotron 3.5 Super VL</span>
+                                    <span id="composer-model-label" class="truncate">Auto</span>
                                     <svg class="w-3 h-3 flex-none" style="color: var(--text-muted);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 9l6 6 6-6"></path></svg>
                                 </button>
                                 <div id="model-menu" class="hidden absolute bottom-full left-0 mb-2 w-80 max-w-[calc(100vw-3rem)] max-h-80 overflow-y-auto py-1.5" style="background: var(--surface); border: 1px solid var(--border-strong); border-radius: .75rem;" role="listbox" aria-label="Select a model"></div>
@@ -1712,7 +1712,7 @@
             let attachedFile = { name: '', content: '' };
             let attachedImages = [];
             let autoModelSelect = true;
-            let webSearchEnabled = false;
+            let webSearchEnabled = true;
             let codeToolEnabled = true;
             let searchProxyUrl = '';
             let isGenerating = false;
@@ -1868,10 +1868,13 @@
             }
 
             function applyAutoModelRouting(text, hasImages, hasDoc) {
+                // Only route while the Auto model is selected. Picking a concrete
+                // model in the composer opts out and pins that model.
                 if (!autoModelSelect) return;
                 const target = chooseModelForTask(text, hasImages, hasDoc);
                 if (!target) return;
-                const changed = target.providerId !== provider || selectedModels[target.providerId] !== target.modelId;
+                const providerChanged = target.providerId !== provider;
+                const changed = providerChanged || selectedModels[target.providerId] !== target.modelId;
                 if (!changed) return;
                 provider = target.providerId;
                 selectedModels[target.providerId] = target.modelId;
@@ -1880,7 +1883,12 @@
                 renderModelSelector();
                 updateProviderDisplay();
                 checkApiKeyStatus();
-                showToast(`Auto-selected ${target.model.name} because ${target.reason}.`, 'info');
+                // The composer says "Auto", so a toast for every internal model
+                // swap would be noise. Announce only provider-level changes,
+                // which affect which quota is being spent.
+                if (providerChanged) {
+                    showToast(`Auto switched to ${target.model.name} because ${target.reason}.`, 'info');
+                }
             }
 
             // Tell each model exactly which provider/model it is so it does not
@@ -2597,7 +2605,8 @@
                 const p = getActiveProvider();
                 const model = p.models.find(m => m.id === selectedModels[p.id]) || p.models[0];
                 setQuotaText(document.getElementById('general-provider'), p.label);
-                setQuotaText(document.getElementById('general-model'), model ? model.name : '—');
+                setQuotaText(document.getElementById('general-model'),
+                    autoModelSelect ? `Auto · best per message${model ? ` (last: ${model.name})` : ''}` : (model ? model.name : '—'));
                 setQuotaText(document.getElementById('general-key-status'), KEYS[p.id] ? 'Saved locally' : 'Not saved');
             }
 
@@ -2777,7 +2786,9 @@
                 autoModelSelect = safeStorageGet('yanai_auto_model') !== '0';
                 codeToolEnabled = safeStorageGet('yanai_code_tool') !== '0';
                 searchProxyUrl = normalizeProxyUrl(safeStorageGet('yanai_search_proxy') || '');
-                webSearchEnabled = safeStorageGet('yanai_web_search') === '1';
+                // Search is on by default. Only an explicit "off" is remembered.
+                const savedWebSearch = safeStorageGet('yanai_web_search');
+                webSearchEnabled = savedWebSearch === null ? true : savedWebSearch !== '0';
                 const autoToggle = document.getElementById('setting-auto-model');
                 if (autoToggle) autoToggle.checked = autoModelSelect;
                 const codeToggle = document.getElementById('setting-code-tool');
@@ -3014,10 +3025,16 @@
 
             function renderComposerModelLabel() {
                 const label = document.getElementById('composer-model-label');
+                const btn = document.getElementById('composer-model-btn');
+                if (autoModelSelect) {
+                    if (label && label.textContent !== 'Auto') label.textContent = 'Auto';
+                    const model = getActiveModel();
+                    if (btn) btn.title = `Auto · picks the best model for each message (last used: ${model.name})`;
+                    return;
+                }
                 if (!label) return;
                 const model = getActiveModel();
                 if (label.textContent !== model.name) label.textContent = model.name;
-                const btn = document.getElementById('composer-model-btn');
                 if (btn) btn.title = `${getActiveProvider().label} · ${model.name}`;
             }
 
@@ -3026,7 +3043,19 @@
                 if (!menu) return;
                 const check = '<svg class="w-3.5 h-3.5 flex-none" style="color: var(--brand-color);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>';
 
-                menu.innerHTML = Object.keys(PROVIDERS).map(pid => {
+                const autoActive = !!autoModelSelect;
+                const autoRow = `
+                    <button type="button" role="option" aria-selected="${autoActive}" data-active="${autoActive ? '1' : '0'}" onclick="selectAutoModel()" class="model-option ${autoActive ? 'is-active' : ''}">
+                        <div class="flex items-center gap-2">
+                            <span class="model-option-title flex-1 min-w-0 text-xs font-semibold truncate">Auto</span>
+                            <span class="badge badge-brand flex-none" style="height:1.15rem;">Recommended</span>
+                            ${autoActive ? check : ''}
+                        </div>
+                        <div class="model-option-desc text-[10px] truncate">Picks the best model for each message</div>
+                    </button>
+                    <div class="mx-2 my-1.5 border-t" style="border-color: var(--border);"></div>`;
+
+                menu.innerHTML = autoRow + Object.keys(PROVIDERS).map(pid => {
                     const p = PROVIDERS[pid];
                     const heading = `
                         <div class="flex items-baseline justify-between gap-2 px-3 pt-2.5 pb-1 ${pid === 'groq' ? 'mt-1 border-t' : ''}" style="${pid === 'groq' ? 'border-color: var(--border);' : ''}">
@@ -3034,7 +3063,8 @@
                             <span class="text-[9px]" style="color: var(--text-muted);">${pid === 'openrouter' ? 'Shared free quota' : 'Per-model quota'}</span>
                         </div>`;
                     const items = p.models.map(model => {
-                        const active = provider === pid && selectedModels[pid] === model.id;
+                        // While Auto is selected, no concrete model is marked active.
+                        const active = !autoModelSelect && provider === pid && selectedModels[pid] === model.id;
                         return `
                             <button type="button" role="option" aria-selected="${active}" data-active="${active ? '1' : '0'}" onclick="selectComposerModel('${pid}','${model.id}')" class="model-option ${active ? 'is-active' : ''}">
                                 <div class="flex items-center gap-2">
@@ -3067,6 +3097,9 @@
 
             function selectComposerModel(pid, modelId) {
                 if (!PROVIDERS[pid] || !PROVIDERS[pid].models.some(m => m.id === modelId)) return;
+                // Choosing a concrete model opts out of Auto and pins this model.
+                autoModelSelect = false;
+                safeStorageSet('yanai_auto_model', '0');
                 provider = pid;
                 selectedModels[pid] = modelId;
                 safeStorageSet('yanai_provider', pid);
@@ -3074,10 +3107,28 @@
                 renderModelSelector();
                 updateProviderDisplay();
                 checkApiKeyStatus();
+                syncAutoToggle();
                 toggleModelMenu(false);
                 if (!KEYS[pid]) {
                     showToast(`Add your ${PROVIDERS[pid].label} API key to use this model.`, 'error');
                 }
+            }
+
+            function selectAutoModel() {
+                const wasAuto = autoModelSelect;
+                autoModelSelect = true;
+                safeStorageSet('yanai_auto_model', '1');
+                renderModelSelector();
+                updateProviderDisplay();
+                checkApiKeyStatus();
+                syncAutoToggle();
+                toggleModelMenu(false);
+                if (!wasAuto) showToast('Auto model on. Yanai picks the best model for each message.', 'info');
+            }
+
+            function syncAutoToggle() {
+                const autoEl = document.getElementById('setting-auto-model');
+                if (autoEl) autoEl.checked = autoModelSelect;
             }
 
             document.addEventListener('click', (event) => {
@@ -3127,10 +3178,15 @@
             function setModel(modelId) {
                 const p = getActiveProvider();
                 if (!p.models.some(m => m.id === modelId)) return;
+                // An explicit model switch (e.g. confirming a vision model) is a
+                // specific choice, so it turns Auto off and stays pinned.
+                autoModelSelect = false;
+                safeStorageSet('yanai_auto_model', '0');
                 selectedModels[p.id] = modelId;
                 persistSelectedModels();
                 renderModelSelector();
                 updateProviderDisplay();
+                syncAutoToggle();
             }
 
             function toggleTheme() {
@@ -3351,6 +3407,10 @@
             function setAutoModel(enabled) {
                 autoModelSelect = !!enabled;
                 safeStorageSet('yanai_auto_model', autoModelSelect ? '1' : '0');
+                // Keep the composer label and menu in sync with the switch.
+                renderModelSelector();
+                updateProviderDisplay();
+                syncAutoToggle();
             }
 
             function setCodeTool(enabled) {
