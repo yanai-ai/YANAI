@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; worker-src 'self' blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <title>Yanai AI | Intelligence</title>
+    <meta name="theme-color" content="#0b0b0d">
+    <link rel="icon" href="icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="vendor/fonts.css">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="vendor/tailwind.css">
+    <script src="vendor/pdf.min.js"></script>
+    <script src="vendor/mammoth.browser.min.js"></script>
+    <script src="vendor/marked.umd.js"></script>
+    <script src="vendor/purify.min.js"></script>
+    <script src="early.js"></script>
+</head>
+    <body class="flex h-screen overflow-hidden">
+
+        <!-- Sidebar -->
+        <aside id="sidebar" class="sidebar-shell border-r flex flex-col transition-all duration-300 relative overflow-x-hidden" style="width: 288px;" aria-label="Primary navigation">
+            <div class="p-4 sm:p-5 flex flex-col h-full overflow-hidden">
+                <div class="flex items-center justify-between mb-6">
+                    <div class="flex items-center gap-3 overflow-hidden min-w-0">
+                        <div class="logo-tile">
+                            <svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true">
+                                <!-- head + body with ear cutout (evenodd) -->
+                                <path fill-rule="evenodd" d="
+                                    M 19 11
+                                    C 19 6, 15 3, 11 4
+                                    C 7 5, 5 8, 5 12
+                                    C 5 16, 8 19, 12 19
+                                    C 16 19, 19 16, 19 12
+                                    Z
+                                    M 7 9
+                                    C 4 9, 3 11, 3 13
+                                    C 3 15, 4 16, 7 15
+                                    C 6 14, 6 10, 7 9
+                                    Z
+                                " />
+                                <!-- upward-curling trunk -->
+                                <path d="M 17 12 C 19 12, 21 11, 21 9 C 21 7, 19 5, 18 6 C 17 7, 17 9, 17 10 C 17 11, 17 11.5, 17 12 Z" />
+                                <!-- eye -->
+                                <circle cx="14" cy="9" r="1.1" fill="var(--canvas)" />
+                            </svg>
+                        </div>
+                        <h1 class="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">Yanai AI</h1>
+                    </div>
+                    <button type="button" onclick="closeSidebar()" class="btn-icon btn-sm md:hidden" aria-label="Close navigation">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    </button>
+                </div>
+
+                <div class="space-y-2 mb-6">
+                    <button onclick="startNewChat()" class="btn-primary sidebar-action">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                        <span class="whitespace-nowrap">New Chat</span>
+                    </button>
+                    <button onclick="toggleLibrary()" class="btn-secondary sidebar-action">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5s3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
+                        <span class="whitespace-nowrap">Library</span>
+                        <span id="sidebar-doc-count" class="badge badge-muted ml-auto">0</span>
+                    </button>
+                </div>
+
+                <div class="flex-1 overflow-hidden flex flex-col min-h-0">
+                    <p class="sidebar-label px-2 mb-2">Recent Chats</p>
+                    <div id="recent-chats-list" class="space-y-0.5 overflow-y-auto chat-container px-1 pb-4"></div>
+                </div>
+
+                <div class="mt-auto pt-3 border-t space-y-0.5" style="border-color: var(--border);">
+                    <button onclick="openSettingsTab('api-keys'); closeSidebar();" class="sidebar-nav-item">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v-2.257a6 6 0 01-7.743-5.743L3 6a1 1 0 011-1h16a1 1 0 011 1z"></path></svg>
+                        <span class="whitespace-nowrap">API Keys</span>
+                        <span id="sidebar-key-dot" class="key-status-dot ml-auto" data-state="missing"></span>
+                    </button>
+                    <button onclick="openSettingsTab('appearance'); closeSidebar();" class="sidebar-nav-item">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"></path></svg>
+                        <span class="whitespace-nowrap">Appearance</span>
+                    </button>
+                    <button onclick="openSettingsTab('benchmarks'); closeSidebar();" class="sidebar-nav-item">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                        <span class="whitespace-nowrap">Benchmarks</span>
+                    </button>
+                    <button onclick="openSettingsTab('general'); closeSidebar();" class="sidebar-nav-item">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        <span class="whitespace-nowrap">Settings</span>
+                    </button>
+                </div>
+            </div>
+            <div id="sidebar-resizer" class="absolute right-0 top-0 h-full"></div>
+        </aside>
+
+        <div id="sidebar-backdrop" onclick="closeSidebar()" aria-hidden="true"></div>
+
+        <!-- Library Overlay -->
+        <div id="library-overlay" class="fixed inset-0 z-50 hidden backdrop-blur-sm transition-all" style="background: var(--overlay);">
+            <div class="absolute right-0 top-0 h-full w-full max-w-md shadow-2xl border-l transition-transform transform translate-x-full flex flex-col" id="library-panel" style="background: var(--surface); border-color: var(--border);">
+                <div class="flex items-center justify-between px-6 py-4 border-b" style="border-color: var(--border);">
+                    <div>
+                        <h3 class="text-base font-bold" style="color: var(--text-primary);">Document Library</h3>
+                        <p class="text-[11px] mt-0.5" style="color: var(--text-muted);">Uploaded documents are available to every model.</p>
+                    </div>
+                    <button onclick="toggleLibrary()" class="btn-icon" aria-label="Close library">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    </button>
+                </div>
+                <div class="p-5 overflow-y-auto flex-1">
+                    <button onclick="document.getElementById('library-file-input').click()" class="btn-primary w-full mb-5">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                        Add Document to Library
+                    </button>
+                    <input type="file" id="library-file-input" class="hidden" onchange="handleLibraryFileUpload(event)">
+                    <div id="library-list" class="space-y-2"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Settings Modal -->
+        <div id="settings-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 backdrop-blur-sm" style="background: var(--overlay);">
+            <div class="settings-shell w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col md:flex-row">
+                <aside class="settings-nav md:w-56 flex-none border-b md:border-b-0 md:border-r p-3 md:p-4 flex md:flex-col gap-1 md:gap-1.5 overflow-x-auto md:overflow-y-auto" style="background: var(--surface-2); border-color: var(--border);">
+                    <div class="hidden md:block px-2 pb-3">
+                        <p class="text-sm font-bold" style="color: var(--text-primary);">Settings</p>
+                        <p class="text-[10px]" style="color: var(--text-muted);">Yanai AI workspace</p>
+                    </div>
+                    <nav class="flex md:flex-col gap-1 md:gap-1.5 min-w-max md:min-w-0" role="tablist" aria-label="Settings sections">
+                        <button type="button" data-setting-tab="general" onclick="switchSettingTab('general')" class="settings-nav-btn active" role="tab" aria-selected="true">
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                            General
+                        </button>
+                        <button type="button" data-setting-tab="information" onclick="switchSettingTab('information')" class="settings-nav-btn" role="tab" aria-selected="false">
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                            Information
+                        </button>
+                        <button type="button" data-setting-tab="danger" onclick="switchSettingTab('danger')" class="settings-nav-btn" role="tab" aria-selected="false">
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                            Danger Zone
+                        </button>
+                    </nav>
+                    <div class="hidden md:block mt-auto pt-4 px-2">
+                        <p class="text-[9px] text-slate-400 leading-relaxed">Keys and data stay in this browser.</p>
+                    </div>
+                </aside>
+
+                <div class="flex-1 flex flex-col min-w-0 min-h-0">
+                    <div class="flex items-start justify-between gap-4 px-6 py-4 border-b" style="border-color: var(--border);">
+                        <div class="min-w-0">
+                            <h3 id="settings-title" class="text-base font-bold" style="color: var(--text-primary);">General</h3>
+                            <p id="settings-subtitle" class="text-[11px] mt-0.5" style="color: var(--text-muted);">Workspace overview and setup</p>
+                        </div>
+                        <button type="button" onclick="toggleSettingsModal()" aria-label="Close settings" class="btn-icon">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                        </button>
+                    </div>
+
+                    <div class="p-6 overflow-y-auto flex-1 space-y-8">
+                    <div id="panel-general" class="setting-panel space-y-6">
+                        <section class="space-y-3">
+                            <p class="settings-section-label">Current Configuration</p>
+                            <div class="grid sm:grid-cols-3 gap-3">
+                                <div class="settings-stat">
+                                    <p class="settings-stat-label">Provider</p>
+                                    <p id="general-provider" class="settings-stat-value">OpenRouter</p>
+                                </div>
+                                <div class="settings-stat">
+                                    <p class="settings-stat-label">Active model</p>
+                                    <p id="general-model" class="settings-stat-value truncate">Nvidia Nemotron 3.5 Super VL</p>
+                                </div>
+                                <div class="settings-stat">
+                                    <p class="settings-stat-label">API key</p>
+                                    <p id="general-key-status" class="settings-stat-value">Not saved</p>
+                                </div>
+                            </div>
+                            <p class="text-[11px] text-slate-400 leading-relaxed">Switch models from the menu at the bottom of the message box. Each provider keeps its own selected model and its own API key.</p>
+                        </section>
+
+                        <section class="space-y-3">
+                            <p class="settings-section-label">Getting Started</p>
+                            <ol class="space-y-2.5">
+                                <li class="flex items-start gap-3">
+                                    <span class="step-badge">1</span>
+                                    <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed"><span class="font-semibold text-slate-700 dark:text-slate-200">Add your key.</span> Open the API Keys tab and save a key for each provider you want to use.</p>
+                                </li>
+                                <li class="flex items-start gap-3">
+                                    <span class="step-badge">2</span>
+                                    <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed"><span class="font-semibold text-slate-700 dark:text-slate-200">Choose a model.</span> Auto is selected by default and picks the best model for each message. Open the model menu to pin a specific model instead.</p>
+                                </li>
+                                <li class="flex items-start gap-3">
+                                    <span class="step-badge">3</span>
+                                    <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed"><span class="font-semibold text-slate-700 dark:text-slate-200">Start chatting.</span> Review context, output, and quota details in Information and Benchmarks at any time.</p>
+                                </li>
+                            </ol>
+                        </section>
+
+                        <section class="space-y-3">
+                            <p class="settings-section-label">Assistant Behavior</p>
+                            <div class="rounded-xl p-4 surface-soft space-y-4">
+                                <label class="flex items-start justify-between gap-4 cursor-pointer">
+                                    <span class="min-w-0">
+                                        <span class="block text-xs font-semibold" style="color: var(--text-primary);">Auto model <span style="color: var(--text-muted); font-weight: 500;">(recommended)</span></span>
+                                        <span class="block text-[11px] leading-relaxed mt-0.5" style="color: var(--text-secondary);">Picks a vision, reasoning, or fast model for each message. Choosing a specific model in the composer turns Auto off and keeps that model.</span>
+                                    </span>
+                                    <span class="switch"><input type="checkbox" id="setting-auto-model" onchange="setAutoModel(this.checked)"><span class="switch-track"></span></span>
+                                </label>
+
+                                <div class="pt-3 border-t" style="border-color: var(--border);">
+                                    <label class="flex items-start justify-between gap-4 cursor-pointer">
+                                        <span class="min-w-0">
+                                            <span class="block text-xs font-semibold" style="color: var(--text-primary);">Sandboxed code runner</span>
+                                            <span class="block text-[11px] leading-relaxed mt-0.5" style="color: var(--text-secondary);">Lets the model calculate sums and run short JavaScript in an isolated worker (timeout, no network, no page access).</span>
+                                        </span>
+                                        <span class="switch"><input type="checkbox" id="setting-code-tool" onchange="setCodeTool(this.checked)"><span class="switch-track"></span></span>
+                                    </label>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="space-y-3">
+                            <p class="settings-section-label">Web Search</p>
+                            <div class="rounded-xl p-4 surface-soft space-y-2.5">
+                                <label for="setting-search-proxy" class="text-xs font-semibold" style="color: var(--text-primary);">Search proxy URL <span style="color: var(--text-muted); font-weight: 500;">(optional)</span></label>
+                                <div class="flex items-center gap-2">
+                                    <input type="url" id="setting-search-proxy" placeholder="https://yanai-search.example.workers.dev" autocomplete="off" class="field flex-1" oninput="setSearchProxy(this.value)" onblur="setSearchProxy(this.value, true)">
+                                    <button type="button" onclick="testSearchProxy()" id="test-search-proxy" class="btn-secondary btn-sm flex-none">Test</button>
+                                </div>
+                                <p class="text-[10px] leading-relaxed">Web search is on by default and works without a proxy using keyless public sources (Wikipedia, Wikinews, Hacker News, Stack Exchange, Crossref). Add a Cloudflare Worker URL for broader, fresher results. The search API key stays inside the worker, never in this page. Deploy steps are in the <code>worker/</code> folder.</p>
+                            </div>
+                        </section>
+
+                        <section class="space-y-3">
+                            <p class="settings-section-label">Data Portability</p>
+                            <div class="rounded-xl p-4 surface-soft space-y-3">
+                                <div>
+                                    <p class="text-xs font-semibold" style="color: var(--text-primary);">Back up or restore this workspace</p>
+                                    <p class="text-[11px] leading-relaxed mt-0.5" style="color: var(--text-secondary);">Export chats, the document library, and appearance preferences as a single JSON file. API keys are intentionally excluded.</p>
+                                </div>
+                                <div class="flex flex-wrap gap-2">
+                                    <button type="button" onclick="exportData()" class="btn-secondary btn-sm">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"></path></svg>
+                                        Export Data (JSON)
+                                    </button>
+                                    <button type="button" onclick="document.getElementById('import-file-input').click()" class="btn-ghost btn-sm">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 8l5-5 5 5M12 3v12"></path></svg>
+                                        Import Data (JSON)
+                                    </button>
+                                </div>
+                            </div>
+                        </section>
+
+                    </div>
+
+                    <div id="panel-api-keys" class="setting-panel hidden space-y-6">
+                        <div class="flex items-start gap-3 p-4 rounded-xl surface-soft">
+                            <div class="icon-tile">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v-2.257a6 6 0 01-7.743-5.743L3 6a1 1 0 011-1h16a1 1 0 011 1z"></path></svg>
+                            </div>
+                            <div>
+                                <p class="text-xs font-semibold" style="color: var(--text-primary);">One key per provider</p>
+                                <p class="text-[11px] leading-relaxed mt-0.5" style="color: var(--text-secondary);">Keys are saved only in this browser. You can keep both and switch models from the composer.</p>
+                            </div>
+                        </div>
+
+                        <section class="space-y-4">
+                            <div class="rounded-xl p-4 space-y-2.5 surface-soft">
+                                <div class="flex items-center justify-between gap-3">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <span class="badge badge-brand">OR</span>
+                                        <label for="settings-api-key" class="text-sm font-semibold truncate" style="color: var(--text-primary);">OpenRouter API key</label>
+                                    </div>
+                                    <button type="button" onclick="clearProviderKey('openrouter')" class="btn-ghost btn-sm">Remove</button>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <input type="password" id="settings-api-key" placeholder="sk-or-..." autocomplete="off" class="field flex-1" oninput="markSettingsDirty()">
+                                    <button type="button" id="test-openrouter" onclick="testProviderConnection('openrouter')" class="btn-secondary btn-sm flex-none">Test</button>
+                                </div>
+                                <p class="text-[10px]">Used when OpenRouter is active. Create one at <a href="https://openrouter.ai/keys" target="_blank" rel="noopener" class="underline font-medium" style="color: var(--brand-color);">openrouter.ai/keys</a>.</p>
+                            </div>
+
+                            <div class="rounded-xl p-4 space-y-2.5 surface-soft">
+                                <div class="flex items-center justify-between gap-3">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <span class="badge badge-success">GQ</span>
+                                        <label for="settings-groq-key" class="text-sm font-semibold truncate" style="color: var(--text-primary);">Groq API key</label>
+                                    </div>
+                                    <button type="button" onclick="clearProviderKey('groq')" class="btn-ghost btn-sm">Remove</button>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <input type="password" id="settings-groq-key" placeholder="gsk_..." autocomplete="off" class="field flex-1" oninput="markSettingsDirty()">
+                                    <button type="button" id="test-groq" onclick="testProviderConnection('groq')" class="btn-secondary btn-sm flex-none">Test</button>
+                                </div>
+                                <p class="text-[10px]">Used when Groq is active. Create one at <a href="https://console.groq.com/keys" target="_blank" rel="noopener" class="underline font-medium" style="color: var(--brand-color);">console.groq.com/keys</a>.</p>
+                            </div>
+                        </section>
+
+                        <div id="key-storage-note" class="p-3.5 rounded-xl text-[11px] leading-relaxed" style="background: var(--warning-bg); border: 1px solid var(--warning-border); color: var(--warning);">
+                            This is a static site. Keys are stored in this browser's localStorage and sent directly to the selected provider. They are not protected by a server, so anyone with access to this device or browser profile could read them. Use keys you can rotate or revoke.
+                        </div>
+
+                        <p class="text-[10px]">Press <span class="font-semibold" style="color: var(--text-secondary);">Save Changes</span> to store new keys. Leaving a field empty keeps the existing key.</p>
+                    </div>
+
+                    <div id="panel-information" class="setting-panel hidden space-y-6">
+                        <section class="space-y-3">
+                            <div class="flex items-start justify-between gap-3">
+                                <div>
+                                    <p class="settings-section-label">Usage Today</p>
+                                    <p class="text-[11px] text-slate-400 mt-1">Request allowances and resets for every model.</p>
+                                </div>
+                                <button type="button" id="rate-refresh-btn" onclick="refreshRateLimits()" class="btn-ghost btn-sm disabled:opacity-50 disabled:cursor-wait">
+                                    <svg id="rate-refresh-icon" class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                                    <span>Refresh</span>
+                                </button>
+                            </div>
+
+                            <div class="grid sm:grid-cols-3 gap-3">
+                                <div class="settings-stat">
+                                    <p class="settings-stat-label">Requests today</p>
+                                    <p id="usage-today" class="settings-stat-value text-lg">0</p>
+                                    <p id="usage-today-sub" class="text-[10px] text-slate-400 mt-0.5">This browser only</p>
+                                </div>
+                                <div class="settings-stat">
+                                    <p class="settings-stat-label">Active provider</p>
+                                    <p id="usage-provider" class="settings-stat-value">OpenRouter</p>
+                                    <p id="usage-provider-sub" class="text-[10px] text-slate-400 mt-0.5">2 models available</p>
+                                </div>
+                                <div class="settings-stat">
+                                    <p class="settings-stat-label">Quota source</p>
+                                    <p id="usage-source" class="settings-stat-value">Estimated</p>
+                                    <p id="usage-source-sub" class="text-[10px] text-slate-400 mt-0.5">Published free-tier limits</p>
+                                </div>
+                            </div>
+
+                            <div id="rate-limit-list" class="space-y-3"></div>
+                            <p class="text-[10px] text-slate-400 leading-relaxed">
+                                Bars refill automatically: the minute bar 60 seconds after your last request, and the day bar at the provider's reset time. OpenRouter's free-model daily allowance is shared by every free model on the account and is read live from your key. Groq limits are separate for each model and use published free-tier values (30/min, 1,000/day) until response headers are available.
+                            </p>
+                        </section>
+
+                        <section class="space-y-3">
+                            <div class="flex items-end justify-between gap-3">
+                                <p class="settings-section-label">Model Details</p>
+                                <span class="text-[10px] text-slate-400">Provider-published specs</span>
+                            </div>
+                            <div id="info-model-list" class="space-y-3"></div>
+                            <p class="text-[10px] text-slate-400 leading-relaxed">Yanai sends up to 8,192 output tokens on OpenRouter and 2,048 on Groq, even when the provider advertises a larger ceiling.</p>
+                        </section>
+                    </div>
+
+                    <div id="panel-benchmarks" class="setting-panel hidden space-y-6">
+                        <div class="surface-soft rounded-xl p-4">
+                            <div class="flex items-start gap-3">
+                                <div class="icon-tile">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                                </div>
+                                <div>
+                                    <p class="text-xs font-semibold text-slate-700 dark:text-slate-200">Five models, two providers</p>
+                                    <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5">All models are free. OpenRouter models share one daily pool (20/min, 50/day, 1,000/day after $10 in credits). Groq limits are per model.</p>
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap gap-2 mt-3">
+                                <span class="chip">2 providers</span>
+                                <span class="chip">5 models</span>
+                                <span class="chip">2 free endpoints</span>
+                                <span class="chip">Vision + text</span>
+                            </div>
+                        </div>
+
+                        <section class="space-y-3">
+                            <p class="settings-section-label">Comparison</p>
+                            <div id="bench-charts" class="grid gap-4 lg:grid-cols-2 hidden"></div>
+                        </section>
+
+                        <section class="space-y-3">
+                            <p class="settings-section-label">Side by Side</p>
+                            <div id="bench-table" class="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto"></div>
+                        </section>
+
+                        <section class="space-y-3">
+                            <p class="settings-section-label">Strengths &amp; Limitations</p>
+                            <div id="bench-notes" class="space-y-3"></div>
+                        </section>
+                    </div>
+
+                    <div id="panel-appearance" class="setting-panel hidden space-y-6">
+                        <section class="space-y-2">
+                            <p class="settings-section-label">Color Mode</p>
+                            <div class="custom-select" id="cs-color-mode" data-value="light">
+                                <button type="button" class="custom-select-btn" onclick="toggleCustomSelect('cs-color-mode')">
+                                    <span class="custom-select-label">Light</span>
+                                    <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 9l6 6 6-6"></path></svg>
+                                </button>
+                                <div class="custom-select-menu hidden">
+                                    <button type="button" data-value="light" onclick="chooseCustomSelect('cs-color-mode','light')">Light</button>
+                                    <button type="button" data-value="dark" onclick="chooseCustomSelect('cs-color-mode','dark')">Dark</button>
+                                    <button type="button" data-value="system" onclick="chooseCustomSelect('cs-color-mode','system')">System</button>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="space-y-2">
+                            <p class="settings-section-label">Background</p>
+                            <p class="text-[11px] text-slate-400 leading-relaxed">A subtle tint applied to the canvas. The accent color follows this choice.</p>
+                            <div class="custom-select" id="cs-dark-bg" data-value="black">
+                                <button type="button" class="custom-select-btn" onclick="toggleCustomSelect('cs-dark-bg')">
+                                    <span class="custom-select-label">Obsidian</span>
+                                    <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 9l6 6 6-6"></path></svg>
+                                </button>
+                                <div class="custom-select-menu hidden">
+                                    <button type="button" data-value="black" onclick="chooseCustomSelect('cs-dark-bg','black')">Obsidian</button>
+                                    <button type="button" data-value="slate" onclick="chooseCustomSelect('cs-dark-bg','slate')">Graphite</button>
+                                    <button type="button" data-value="orange" onclick="chooseCustomSelect('cs-dark-bg','orange')">Ember</button>
+                                    <button type="button" data-value="red" onclick="chooseCustomSelect('cs-dark-bg','red')">Crimson</button>
+                                    <button type="button" data-value="blue" onclick="chooseCustomSelect('cs-dark-bg','blue')">Cobalt</button>
+                                    <button type="button" data-value="green" onclick="chooseCustomSelect('cs-dark-bg','green')">Emerald</button>
+                                    <button type="button" data-value="purple" onclick="chooseCustomSelect('cs-dark-bg','purple')">Nebula</button>
+                                    <button type="button" data-value="teal" onclick="chooseCustomSelect('cs-dark-bg','teal')">Abyss</button>
+                                    <button type="button" data-value="rose" onclick="chooseCustomSelect('cs-dark-bg','rose')">Velvet</button>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="space-y-2">
+                            <p class="settings-section-label">Typography</p>
+                            <div class="custom-select" id="cs-font-size" data-value="medium">
+                                <button type="button" class="custom-select-btn" onclick="toggleCustomSelect('cs-font-size')">
+                                    <span class="custom-select-label">Medium</span>
+                                    <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 9l6 6 6-6"></path></svg>
+                                </button>
+                                <div class="custom-select-menu hidden">
+                                    <button type="button" data-value="small" onclick="chooseCustomSelect('cs-font-size','small')">Small</button>
+                                    <button type="button" data-value="medium" onclick="chooseCustomSelect('cs-font-size','medium')">Medium</button>
+                                    <button type="button" data-value="large" onclick="chooseCustomSelect('cs-font-size','large')">Large</button>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="space-y-2">
+                            <p class="settings-section-label">Layout</p>
+                            <div class="space-y-3">
+                                <div>
+                                    <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Message width</p>
+                                    <div class="custom-select" id="cs-msg-width" data-value="wide">
+                                        <button type="button" class="custom-select-btn" onclick="toggleCustomSelect('cs-msg-width')">
+                                            <span class="custom-select-label">Wide</span>
+                                            <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 9l6 6 6-6"></path></svg>
+                                        </button>
+                                        <div class="custom-select-menu hidden">
+                                            <button type="button" data-value="narrow" onclick="chooseCustomSelect('cs-msg-width','narrow')">Narrow</button>
+                                            <button type="button" data-value="medium" onclick="chooseCustomSelect('cs-msg-width','medium')">Medium</button>
+                                            <button type="button" data-value="wide" onclick="chooseCustomSelect('cs-msg-width','wide')">Wide</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div>
+                                    <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Sidebar</p>
+                                    <div class="custom-select" id="cs-sidebar-width" data-value="normal">
+                                        <button type="button" class="custom-select-btn" onclick="toggleCustomSelect('cs-sidebar-width')">
+                                            <span class="custom-select-label">Normal</span>
+                                            <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 9l6 6 6-6"></path></svg>
+                                        </button>
+                                        <div class="custom-select-menu hidden">
+                                            <button type="button" data-value="compact" onclick="chooseCustomSelect('cs-sidebar-width','compact')">Compact</button>
+                                            <button type="button" data-value="normal" onclick="chooseCustomSelect('cs-sidebar-width','normal')">Normal</button>
+                                            <button type="button" data-value="wide" onclick="chooseCustomSelect('cs-sidebar-width','wide')">Wide</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div>
+                                    <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Density</p>
+                                    <div class="custom-select" id="cs-density" data-value="comfortable">
+                                        <button type="button" class="custom-select-btn" onclick="toggleCustomSelect('cs-density')">
+                                            <span class="custom-select-label">Comfortable</span>
+                                            <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 9l6 6 6-6"></path></svg>
+                                        </button>
+                                        <div class="custom-select-menu hidden">
+                                            <button type="button" data-value="compact" onclick="chooseCustomSelect('cs-density','compact')">Compact</button>
+                                            <button type="button" data-value="comfortable" onclick="chooseCustomSelect('cs-density','comfortable')">Comfortable</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+                    </div>
+
+                    <div id="panel-danger" class="setting-panel hidden space-y-6">
+                        <div class="danger-card p-4">
+                            <p class="text-xs font-semibold" style="color: var(--danger);">This action is permanent and cannot be undone.</p>
+                            <p class="text-[11px] mt-1 leading-relaxed" style="color: var(--text-secondary);">Clearing data removes every conversation, uploaded document, and local preference from this browser. API keys are stored separately and can be removed from the API Keys section.</p>
+                        </div>
+
+                        <section class="space-y-3">
+                            <p class="settings-section-label">Before you clear</p>
+                            <div class="rounded-xl p-4 surface-soft flex flex-wrap items-center justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="text-xs font-semibold" style="color: var(--text-primary);">Keep a copy of your workspace</p>
+                                    <p class="text-[11px] mt-0.5" style="color: var(--text-secondary);">Export chats, documents, and preferences first.</p>
+                                </div>
+                                <div class="flex flex-wrap gap-2">
+                                    <button type="button" onclick="exportData()" class="btn-secondary btn-sm">Export Data (JSON)</button>
+                                    <button type="button" onclick="document.getElementById('import-file-input').click()" class="btn-ghost btn-sm">Import Data (JSON)</button>
+                                </div>
+                            </div>
+                        </section>
+
+                        <button onclick="clearAllData()" class="btn-danger-solid w-full">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                            Clear Entire History &amp; Library
+                        </button>
+                    </div>
+                </div>
+
+                    <div class="p-4 md:px-6 border-t flex items-center justify-between gap-3" style="background: var(--surface-2); border-color: var(--border);">
+                        <p id="settings-save-state" class="save-state min-w-0" data-state="auto" role="status" aria-live="polite">
+                            <span class="save-dot"></span>
+                            <span id="settings-save-state-text" class="truncate">Appearance saves automatically</span>
+                        </p>
+                        <div class="flex items-center gap-2 flex-none">
+                            <button type="button" id="settings-cancel-btn" onclick="toggleSettingsModal()" class="btn-ghost hidden sm:inline-flex">Close</button>
+                            <button id="settings-save-btn" onclick="saveSettings()" class="btn-primary">Save Changes</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- First-run onboarding -->
+        <div id="onboarding-modal" class="hidden fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-sm" style="background: var(--overlay);">
+            <div class="w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto" style="background: var(--surface); border: 1px solid var(--border);">
+                <div class="px-6 pt-6 pb-5 border-b" style="border-color: var(--border);">
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="logo-tile">
+                            <svg width="22" height="22" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true">
+                                <path fill-rule="evenodd" d="M 19 11 C 19 6, 15 3, 11 4 C 7 5, 5 8, 5 12 C 5 16, 8 19, 12 19 C 16 19, 19 16, 19 12 Z M 7 9 C 4 9, 3 11, 3 13 C 3 15, 4 16, 7 15 C 6 14, 6 10, 7 9 Z" />
+                                <path d="M 17 12 C 19 12, 21 11, 21 9 C 21 7, 19 5, 18 6 C 17 7, 17 9, 17 10 C 17 11, 17 11.5, 17 12 Z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h2 class="text-lg font-bold" style="color: var(--text-primary);">Welcome to Yanai</h2>
+                            <p class="text-[11px]" style="color: var(--text-muted);">Pick a model, then add the keys you want to use.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-6 space-y-5">
+                    <div class="space-y-2.5">
+                        <div class="flex items-center gap-2">
+                            <span class="flex-none w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center" style="background: var(--brand-soft); color: var(--brand-color);">1</span>
+                            <p class="text-xs font-semibold" style="color: var(--text-primary);">Choose a model</p>
+                        </div>
+                        <p class="text-[11px] leading-relaxed" style="color: var(--text-secondary);">Pick what fits your work. You can switch providers and models anytime from the composer.</p>
+                        <select id="onboard-model" class="field">
+                        </select>
+                        <p id="onboard-model-hint" class="text-[11px] leading-relaxed" style="color: var(--text-muted);"></p>
+                    </div>
+
+                    <div class="space-y-3">
+                        <div class="flex items-center gap-2">
+                            <span class="flex-none w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center" style="background: var(--brand-soft); color: var(--brand-color);">2</span>
+                            <p class="text-xs font-semibold" style="color: var(--text-primary);">Add API keys</p>
+                        </div>
+                        <p class="text-[11px] leading-relaxed" style="color: var(--text-secondary);">Add one or both. Yanai will prompt for the matching key if you switch providers later.</p>
+
+                        <div class="rounded-xl p-3.5 space-y-2 surface-soft">
+                            <div class="flex items-center justify-between gap-2">
+                                <label for="onboard-key-openrouter" class="text-[11px] font-semibold flex items-center gap-2" style="color: var(--text-primary);">
+                                    <span class="badge badge-brand">OR</span> OpenRouter
+                                </label>
+                                <a href="https://openrouter.ai/keys" target="_blank" rel="noopener" class="text-[10px] underline" style="color: var(--brand-color);">Get a key</a>
+                            </div>
+                            <input id="onboard-key-openrouter" type="password" placeholder="sk-or-..." autocomplete="off" class="field">
+                        </div>
+
+                        <div class="rounded-xl p-3.5 space-y-2 surface-soft">
+                            <div class="flex items-center justify-between gap-2">
+                                <label for="onboard-key-groq" class="text-[11px] font-semibold flex items-center gap-2" style="color: var(--text-primary);">
+                                    <span class="badge badge-success">GQ</span> Groq
+                                </label>
+                                <a href="https://console.groq.com/keys" target="_blank" rel="noopener" class="text-[10px] underline" style="color: var(--brand-color);">Get a key</a>
+                            </div>
+                            <input id="onboard-key-groq" type="password" placeholder="gsk_..." autocomplete="off" class="field">
+                        </div>
+
+                        <p class="text-[10px] leading-relaxed" style="color: var(--text-muted);">Keys are stored only in this browser and sent directly to the provider you choose. Never share them.</p>
+                    </div>
+                </div>
+
+                <div class="px-6 py-4 border-t flex items-center justify-between gap-2" style="background: var(--surface-2); border-color: var(--border);">
+                    <button onclick="skipOnboarding()" class="btn-ghost">Skip for now</button>
+                    <button onclick="finishOnboarding()" class="btn-primary">Get started</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Chat Area -->
+        <main class="main-shell flex-1 flex flex-col relative overflow-hidden min-w-0">
+            <header class="topbar h-14 flex items-center justify-between px-4 md:px-6 border-b backdrop-blur-md z-10 flex-shrink-0">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <button type="button" id="mobile-menu-btn" onclick="openSidebar()" class="btn-icon btn-sm flex-none" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                    </button>
+                    <span id="current-provider-display" class="chip flex-shrink-0 text-[10px] font-bold uppercase tracking-wider">OpenRouter</span>
+                    <span id="current-model-display" class="text-[11px] font-medium uppercase tracking-wider truncate" style="color: var(--text-muted);">Nvidia Nemotron 3.5 Super VL</span>
+                </div>
+                <div class="flex items-center gap-2 flex-shrink-0">
+                    <button type="button" id="header-key-status" class="key-status-chip" data-state="missing" onclick="openSettingsTab('api-keys')" title="Manage provider API keys" aria-label="API key status">
+                        <span class="key-status-dot"></span>
+                        <span id="header-key-status-text" class="hidden sm:inline">Key needed</span>
+                    </button>
+                </div>
+            </header>
+
+            <div id="protocol-warning" class="hidden mx-4 mt-3 px-4 py-2.5 rounded-xl text-[11px] leading-relaxed" style="background: var(--warning-bg); border: 1px solid var(--warning-border); color: var(--warning);">
+                <strong>Open this page through a web server for reliable API calls.</strong>
+                Browsers can block requests from <code>file://</code>, which makes some models fail on some machines. Run <code>python -m http.server 8000</code> in this folder, then open <code>http://localhost:8000/</code>. Alternatively, host the file online.
+            </div>
+
+            <div id="chat-window" class="flex-1 overflow-y-auto chat-container px-4 py-6 md:px-8">
+                <div id="welcome-screen" class="max-w-3xl mx-auto text-center animate-fade-in flex flex-col items-center justify-center min-h-full py-16">
+                    <div class="logo-tile mb-5" style="width: 3rem; height: 3rem; border-radius: 1rem;">
+                        <svg width="30" height="30" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true">
+                            <path fill-rule="evenodd" d="M 19 11 C 19 6, 15 3, 11 4 C 7 5, 5 8, 5 12 C 5 16, 8 19, 12 19 C 16 19, 19 16, 19 12 Z M 7 9 C 4 9, 3 11, 3 13 C 3 15, 4 16, 7 15 C 6 14, 6 10, 7 9 Z" />
+                            <path d="M 17 12 C 19 12, 21 11, 21 9 C 21 7, 19 5, 18 6 C 17 7, 17 9, 17 10 C 17 11, 17 11.5, 17 12 Z" />
+                        </svg>
+                    </div>
+                    <h2 class="text-3xl md:text-[2.15rem] font-semibold mb-2.5" style="color: var(--text-primary); letter-spacing: -0.025em;">How can I help you today?</h2>
+                    <p class="text-sm leading-relaxed mb-7 max-w-md" style="color: var(--text-secondary);">Ask a question, analyze a document, or start with one of these.</p>
+                    <div class="flex flex-wrap items-center justify-center gap-2">
+                        <button class="suggestion-chip" onclick="useSuggestion('Summarize the key points of my uploaded documents.')">Summarize a document</button>
+                        <button class="suggestion-chip" onclick="useSuggestion('Compare the models available in this workspace.')">Compare models</button>
+                        <button class="suggestion-chip" onclick="useSuggestion('Draft a clear, well-structured email.')">Draft an email</button>
+                    </div>
+                    <button type="button" id="api-quick-action" class="api-pill mt-6 hidden" onclick="openSettingsTab('api-keys')">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v-2.257a6 6 0 01-7.743-5.743L3 6a1 1 0 011-1h16a1 1 0 011 1z"></path></svg>
+                        <span id="api-quick-action-text">Add an API key to start chatting</span>
+                        <span class="arrow" aria-hidden="true">→</span>
+                    </button>
+                </div>
+                <div id="messages" class="max-w-4xl mx-auto space-y-10 pb-32"></div>
+            </div>
+
+            <div class="absolute bottom-0 left-0 right-0 p-4 md:p-6" style="background: linear-gradient(to top, var(--canvas) 55%, transparent);">
+                <div class="max-w-4xl mx-auto relative">
+                    <div id="api-warning" class="hidden absolute -top-12 left-1/2 -translate-x-1/2 w-max max-w-[calc(100%-1rem)]">
+                        <button type="button" onclick="openSettingsTab('api-keys')" class="status-banner max-w-full" aria-live="polite">
+                            <svg class="w-3.5 h-3.5 flex-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v-2.257a6 6 0 01-7.743-5.743L3 6a1 1 0 011-1h16a1 1 0 011 1z"></path></svg>
+                            <span id="api-warning-text" class="truncate">API Key required to chat</span>
+                            <span class="font-bold whitespace-nowrap">Add key →</span>
+                        </button>
+                    </div>
+
+                    <div class="composer-shell px-2 pt-1 pb-2">
+                        <div id="attachment-chips" class="attach-chips hidden" aria-live="polite"></div>
+                        <textarea id="user-input" rows="1" placeholder="Message Yanai..." aria-label="Message Yanai" class="w-full bg-transparent border-none outline-none resize-none pt-3 pb-1 px-3 text-sm leading-relaxed max-h-40" style="color: var(--text-primary);" oninput="this.style.height = '';this.style.height = Math.min(this.scrollHeight,160) + 'px'"></textarea>
+                        <div class="flex items-center gap-1 px-0.5">
+                            <div class="relative">
+                                <button id="attach-btn" onclick="toggleAttachMenu()" aria-label="Attach a document or image" aria-haspopup="menu" aria-expanded="false" class="composer-btn" style="width:2rem;padding:0;">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                                </button>
+                                <div id="attach-menu" class="hidden absolute bottom-full left-0 mb-2 w-44 py-1" style="background: var(--surface); border: 1px solid var(--border-strong); border-radius: .75rem;" role="menu" aria-label="Attachment type">
+                                    <button type="button" role="menuitem" onclick="triggerFileInput('doc')" class="model-option flex items-center gap-2.5 text-xs font-semibold">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                                        Document
+                                    </button>
+                                    <button type="button" role="menuitem" onclick="triggerFileInput('img')" class="model-option flex items-center gap-2.5 text-xs font-semibold">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                                        Image
+                                    </button>
+                                    <p class="px-3 pt-1.5 pb-1 text-[9px] leading-relaxed" style="color: var(--text-muted); border-top: 1px solid var(--border); margin-top: .25rem;">Tip: paste an image with Ctrl+V</p>
+                                </div>
+                            </div>
+                            <button type="button" id="web-search-btn" onclick="toggleWebSearch()" aria-pressed="false" aria-label="Search the web" class="composer-btn" style="padding:0 .5rem;" title="Web search">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"></path></svg>
+                                <span class="hidden sm:inline">Search</span>
+                            </button>
+                            <div class="relative min-w-0">
+                                <button id="composer-model-btn" type="button" onclick="toggleModelMenu()" aria-haspopup="listbox" aria-expanded="false" aria-label="Choose model" class="composer-btn max-w-[46vw] sm:max-w-[19rem]">
+                                    <span id="composer-model-label" class="truncate">Auto</span>
+                                    <svg class="w-3 h-3 flex-none" style="color: var(--text-muted);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 9l6 6 6-6"></path></svg>
+                                </button>
+                                <div id="model-menu" class="hidden absolute bottom-full left-0 mb-2 w-80 max-w-[calc(100vw-3rem)] max-h-80 overflow-y-auto py-1.5" style="background: var(--surface); border: 1px solid var(--border-strong); border-radius: .75rem;" role="listbox" aria-label="Select a model"></div>
+                            </div>
+                            <div class="ml-auto flex items-center gap-1.5">
+                                <div id="composer-usage-wrap" class="composer-usage" title="Daily requests remaining for the active model">
+                                    <span class="text-[9px] font-bold uppercase tracking-wider hidden sm:inline" style="color: var(--text-muted);">Usage</span>
+                                    <span id="header-usage" class="composer-usage-text">0 / 0</span>
+                                    <div class="quota-bar quota-bar-sm" style="width:38px;" role="progressbar" aria-label="Daily requests remaining" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                        <div id="composer-quota-fill" class="quota-bar-fill"></div>
+                                    </div>
+                                </div>
+                                <button id="send-btn" onclick="handleSend()" class="send-btn btn-primary shadow-none" aria-label="Send message">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14m0 0l-6-6m6 6l-6 6"></path></svg>
+                                </button>
+                                <button id="stop-btn" onclick="stopResponse()" class="send-btn hidden" aria-label="Stop response" style="background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text-primary);">
+                                    <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <div id="toast-stack" aria-live="polite"></div>
+
+        <input type="file" id="file-input" class="hidden" onchange="handleFileUpload(event)">
+        <input type="file" id="image-input" class="hidden" accept="image/*" onchange="handleImageUpload(event)">
+        <input type="file" id="import-file-input" class="hidden" accept="application/json,.json" onchange="importData(event)">
+
+    <script src="app.js"></script>
+</body>
+</html>
