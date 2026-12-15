@@ -718,3 +718,7 @@ button.status-banner:hover { border-color: var(--warning); }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Update banner: shown as a flex row unless hidden (inline display would override Tailwind's .hidden). */
+#update-banner { display: none; }
+#update-banner:not(.hidden) { display: flex; }
