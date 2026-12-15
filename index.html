@@ -6,6 +6,8 @@
     <title>Yanai AI | Intelligence</title>
     <meta name="theme-color" content="#0b0b0d">
     <link rel="icon" href="icon.svg" type="image/svg+xml">
+    <link rel="manifest" href="manifest.webmanifest">
+    <meta name="theme-color" content="#0b0b0d">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -23,26 +25,7 @@
                 <div class="flex items-center justify-between mb-6">
                     <div class="flex items-center gap-3 overflow-hidden min-w-0">
                         <div class="logo-tile">
-                            <svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true">
-                                <!-- head + body with ear cutout (evenodd) -->
-                                <path fill-rule="evenodd" d="
-                                    M 19 11
-                                    C 19 6, 15 3, 11 4
-                                    C 7 5, 5 8, 5 12
-                                    C 5 16, 8 19, 12 19
-                                    C 16 19, 19 16, 19 12
-                                    Z
-                                    M 7 9
-                                    C 4 9, 3 11, 3 13
-                                    C 3 15, 4 16, 7 15
-                                    C 6 14, 6 10, 7 9
-                                    Z
-                                " />
-                                <!-- upward-curling trunk -->
-                                <path d="M 17 12 C 19 12, 21 11, 21 9 C 21 7, 19 5, 18 6 C 17 7, 17 9, 17 10 C 17 11, 17 11.5, 17 12 Z" />
-                                <!-- eye -->
-                                <circle cx="14" cy="9" r="1.1" fill="var(--canvas)" />
-                            </svg>
+                            <img src="logo.svg" alt="" width="100%" height="100%" draggable="false" style="display:block;">
                         </div>
                         <h1 class="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">Yanai AI</h1>
                     </div>
@@ -60,6 +43,11 @@
                         <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5s3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
                         <span class="whitespace-nowrap">Library</span>
                         <span id="sidebar-doc-count" class="badge badge-muted ml-auto">0</span>
+                    </button>
+                    <button onclick="openImageStudio(); closeSidebar();" class="btn-secondary sidebar-action" id="sidebar-images-btn">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                        <span class="whitespace-nowrap">Create Images</span>
+                        <span class="badge badge-muted ml-auto">New</span>
                     </button>
                 </div>
 
@@ -530,10 +518,7 @@
                 <div class="px-6 pt-6 pb-5 border-b" style="border-color: var(--border);">
                     <div class="flex items-center gap-3 mb-4">
                         <div class="logo-tile">
-                            <svg width="22" height="22" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true">
-                                <path fill-rule="evenodd" d="M 19 11 C 19 6, 15 3, 11 4 C 7 5, 5 8, 5 12 C 5 16, 8 19, 12 19 C 16 19, 19 16, 19 12 Z M 7 9 C 4 9, 3 11, 3 13 C 3 15, 4 16, 7 15 C 6 14, 6 10, 7 9 Z" />
-                                <path d="M 17 12 C 19 12, 21 11, 21 9 C 21 7, 19 5, 18 6 C 17 7, 17 9, 17 10 C 17 11, 17 11.5, 17 12 Z" />
-                            </svg>
+                            <img src="logo.svg" alt="" width="100%" height="100%" draggable="false" style="display:block;">
                         </div>
                         <div>
                             <h2 class="text-lg font-bold" style="color: var(--text-primary);">Welcome to Yanai</h2>
@@ -618,10 +603,7 @@
             <div id="chat-window" class="flex-1 overflow-y-auto chat-container px-4 py-6 md:px-8">
                 <div id="welcome-screen" class="max-w-3xl mx-auto text-center animate-fade-in flex flex-col items-center justify-center min-h-full py-16">
                     <div class="logo-tile mb-5" style="width: 3rem; height: 3rem; border-radius: 1rem;">
-                        <svg width="30" height="30" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true">
-                            <path fill-rule="evenodd" d="M 19 11 C 19 6, 15 3, 11 4 C 7 5, 5 8, 5 12 C 5 16, 8 19, 12 19 C 16 19, 19 16, 19 12 Z M 7 9 C 4 9, 3 11, 3 13 C 3 15, 4 16, 7 15 C 6 14, 6 10, 7 9 Z" />
-                            <path d="M 17 12 C 19 12, 21 11, 21 9 C 21 7, 19 5, 18 6 C 17 7, 17 9, 17 10 C 17 11, 17 11.5, 17 12 Z" />
-                        </svg>
+                        <img src="logo.svg" alt="" width="100%" height="100%" draggable="false" style="display:block;">
                     </div>
                     <h2 class="text-3xl md:text-[2.15rem] font-semibold mb-2.5" style="color: var(--text-primary); letter-spacing: -0.025em;">How can I help you today?</h2>
                     <p class="text-sm leading-relaxed mb-7 max-w-md" style="color: var(--text-secondary);">Ask a question, analyze a document, or start with one of these.</p>
@@ -699,6 +681,103 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Image studio -->
+            <section id="image-studio" class="hidden" aria-label="Image creation studio">
+                <header class="img-topbar">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <button type="button" onclick="openSidebar()" class="btn-icon btn-sm md:hidden flex-none" aria-label="Open navigation">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                        </button>
+                        <h2 class="text-[15px] font-bold tracking-tight" style="color: var(--text-primary);">Image Studio</h2>
+                        <span class="chip text-[10px] font-bold uppercase tracking-wider hidden sm:inline-flex">OpenRouter</span>
+                    </div>
+                    <button type="button" onclick="closeImageStudio()" class="btn-secondary btn-sm" style="padding: .35rem .8rem;">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+                        Back to chat
+                    </button>
+                </header>
+                <div class="img-body">
+                    <aside class="img-controls">
+                        <label class="img-label" for="img-prompt">Describe your image</label>
+                        <textarea id="img-prompt" class="field img-prompt" rows="5" maxlength="4000" placeholder="A sleek chrome elephant made of glass and neon light, studio lighting, ultra detailed"></textarea>
+
+                        <p class="img-label">Style</p>
+                        <div id="img-styles" class="img-chips"></div>
+
+                        <label class="img-label" for="img-model">Model</label>
+                        <select id="img-model" class="field"></select>
+                        <p id="img-model-note" class="img-note"></p>
+
+                        <p class="img-label">Aspect ratio</p>
+                        <div id="img-ratios" class="img-chips"></div>
+
+                        <div class="img-row">
+                            <div>
+                                <label class="img-label" for="img-res">Resolution</label>
+                                <select id="img-res" class="field">
+                                    <option value="1K">1K (standard)</option>
+                                    <option value="2K">2K (sharper)</option>
+                                    <option value="4K">4K (max)</option>
+                                    <option value="">Model default</option>
+                                </select>
+                            </div>
+                            <div>
+                                <p class="img-label">Images</p>
+                                <div id="img-count" class="img-seg" role="group" aria-label="Number of images"></div>
+                            </div>
+                        </div>
+
+                        <p class="img-label">Reference images <span style="font-weight:500; text-transform:none; letter-spacing:0;">(optional: edit or restyle)</span></p>
+                        <div id="img-refs" class="img-refs"></div>
+                        <input type="file" id="img-ref-input" accept="image/*" multiple class="hidden">
+
+                        <div class="img-actions">
+                            <button type="button" id="img-generate" class="btn-primary img-generate" onclick="generateImages()">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                                <span id="img-generate-label">Generate</span>
+                            </button>
+                            <button type="button" id="img-cancel" class="btn-secondary hidden" onclick="cancelImageGeneration()">Cancel</button>
+                        </div>
+                        <p id="img-key-note" class="img-note"></p>
+                    </aside>
+                    <div class="img-results">
+                        <div class="img-results-head">
+                            <p class="img-label" style="margin:0;">Your images <span id="img-total" class="badge badge-muted" style="margin-left:.4rem;">0</span></p>
+                            <button type="button" id="img-clear" class="btn-ghost btn-sm hidden" onclick="clearImageGallery()">Clear all</button>
+                        </div>
+                        <div id="img-empty" class="img-empty">
+                            <img src="logo.svg" alt="" width="64" height="64" draggable="false">
+                            <p class="text-sm font-semibold" style="color: var(--text-primary);">Nothing here yet</p>
+                            <p class="text-xs" style="color: var(--text-muted); max-width: 22rem;">Describe an image on the left and press Generate. Images are saved on this device, so they are here next time you open the app.</p>
+                        </div>
+                        <div id="img-grid" class="img-grid"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Image viewer -->
+            <div id="img-viewer" class="hidden" role="dialog" aria-modal="true" aria-label="Image viewer">
+                <div class="img-viewer-backdrop" onclick="closeImageViewer()"></div>
+                <div class="img-viewer-card">
+                    <button type="button" class="btn-icon img-viewer-close" onclick="closeImageViewer()" aria-label="Close viewer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    </button>
+                    <div class="img-viewer-stage"><img id="img-viewer-img" alt="Generated image"></div>
+                    <div class="img-viewer-side">
+                        <p class="img-label">Prompt</p>
+                        <p id="img-viewer-prompt" class="text-sm" style="color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere;"></p>
+                        <p id="img-viewer-meta" class="img-note"></p>
+                        <div class="img-viewer-actions">
+                            <button type="button" class="btn-primary" onclick="downloadViewerImage()">Download</button>
+                            <button type="button" class="btn-secondary" onclick="viewerUseAsReference()">Edit this image</button>
+                            <button type="button" class="btn-secondary" onclick="viewerReusePrompt()">Reuse prompt</button>
+                            <button type="button" class="btn-secondary" onclick="viewerCopyPrompt()">Copy prompt</button>
+                            <button type="button" class="btn-danger" onclick="viewerDelete()">Delete</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </main>
 
         <div id="toast-stack" aria-live="polite"></div>
@@ -713,6 +792,13 @@
         <input type="file" id="image-input" class="hidden" accept="image/*" onchange="handleImageUpload(event)">
         <input type="file" id="import-file-input" class="hidden" accept="application/json,.json" onchange="importData(event)">
 
+    <script>
+        // Website only: lets browsers offer "Install app" (no download warnings). Skipped in the desktop app.
+        if (!window.yanaiNative && 'serviceWorker' in navigator && location.protocol === 'https:') {
+            window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+        }
+    </script>
     <script src="app.js"></script>
+    <script src="images.js"></script>
 </body>
 </html>

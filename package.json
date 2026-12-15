@@ -33,7 +33,11 @@
       "styles.css",
       "icon.svg",
       "icon.png",
-      "vendor/**/*"
+      "vendor/**/*",
+      "logo.svg",
+      "images.js",
+      "manifest.webmanifest",
+      "sw.js"
     ],
     "publish": [
       {

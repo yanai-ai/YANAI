@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="g" x1="6" y1="6" x2="94" y2="96" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7a6bff"/><stop offset="0.5" stop-color="#3d9bff"/><stop offset="1" stop-color="#1fe2d4"/></linearGradient>
+<path id="hh" d="M50 8 C41 8 34.5 15 34 26 C33.5 38 36 47 41.5 54 C43 66 44.5 80 46 91 C47 94.5 48.5 96 50 96 Z"/>
+<path id="eh" d="M39 36 L45.5 37.8 L39.6 39.6 Z"/>
+<path id="er" d="M35 20 C27 9 9 10 4.5 28 C1.5 43 7 60 19 76 C27 72 35 66 41 58 C38.5 44 36.5 32 35 20 Z"/>
+<mask id="mh" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><use href="#eh" fill="#000"/><use href="#eh" fill="#000" transform="translate(100 0) scale(-1 1)"/></mask>
+<mask id="me" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><use href="#hh" fill="#000" stroke="#000" stroke-width="3.4"/><use href="#hh" fill="#000" stroke="#000" stroke-width="3.4" transform="translate(100 0) scale(-1 1)"/></mask>
+<path id="tk" d="M42.5 62 C33.5 64.5 28 73 28.5 88 C32.5 79.5 37.5 74 45 71 Z"/>
+</defs>
+<g fill="url(#g)">
+ <g mask="url(#me)" opacity=".92"><use href="#er"/><use href="#er" transform="translate(100 0) scale(-1 1)"/></g>
+ <g mask="url(#mh)"><use href="#hh"/><use href="#hh" transform="translate(100 0) scale(-1 1)"/></g>
+</g>
+<g fill="#eaf4ff"><use href="#tk"/><use href="#tk" transform="translate(100 0) scale(-1 1)"/></g>
+</svg>
