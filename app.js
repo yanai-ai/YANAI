@@ -32,14 +32,26 @@ const RATE_LIMITS = {
 };
 
 const PROVIDERS = {
-    // Retired: its only models (NVIDIA Nemotron) stopped working, so OpenRouter
-    // has no models and is hidden from every menu and settings screen. The
-    // entry stays so the older OpenRouter code paths never hit an undefined.
     openrouter: {
         id: 'openrouter',
         label: 'OpenRouter',
         keyStorage: 'yanai_or_key',
-        models: []
+        models: [
+            {
+                id: 'nvidia/nemotron-3.5-super-vl:free',
+                name: 'Nvidia Nemotron 3.5 Super VL',
+                desc: 'Vision & complex logic',
+                vision: true,
+                config: {}
+            },
+            {
+                id: 'nvidia/nemotron-3.5-lightning:free',
+                name: 'Nvidia Nemotron 3.5 Lightning',
+                desc: 'Ultra-fast responses',
+                vision: false,
+                config: {}
+            },
+        ]
     },
     groq: {
         id: 'groq',
@@ -92,6 +104,22 @@ const PROVIDERS = {
 // Published model specs used by the Information and Benchmarks tabs.
 // Values are provider documentation figures, not local measurements.
 const MODEL_META = {
+    'nvidia/nemotron-3.5-super-vl:free': {
+        context: 1000000, maxOutput: 131072, vision: true, speed: null,
+        inputPrice: 0, outputPrice: 0, daily: 50, rpm: 20, shared: true,
+        short: 'Nemotron Super VL', params: 'Nemotron 3.5 Super VL', color: 'brand',
+        bestFor: 'Vision tasks, long documents, complex reasoning',
+        strengths: ['1M-token context window', 'Image and document understanding', 'Strong multi-step reasoning'],
+        limits: ['Shares one free daily pool with every OpenRouter free model', '20 requests per minute on the free tier']
+    },
+    'nvidia/nemotron-3.5-lightning:free': {
+        context: 1000000, maxOutput: 65536, vision: false, speed: null,
+        inputPrice: 0, outputPrice: 0, daily: 50, rpm: 20, shared: true,
+        short: 'Nemotron Lightning', params: 'Nemotron 3.5 Lightning', color: 'brand',
+        bestFor: 'Fast text chat with very long context',
+        strengths: ['1M-token context window', 'Low-latency responses', 'Free on OpenRouter'],
+        limits: ['Shares one free daily pool with every OpenRouter free model', 'Text-only input']
+    },
     'openai/gpt-oss-120b': {
         context: 131072, maxOutput: 65536, vision: false, speed: 500,
         inputPrice: 0.15, outputPrice: 0.60, daily: 1000, rpm: 30, shared: false,
@@ -201,10 +229,10 @@ const THEMES = {
 };
 
 const KEYS = { openrouter: '', groq: '' };
-let provider = 'groq';
+let provider = 'openrouter';
 const selectedModels = {
-    openrouter: '',
-    groq: 'qwen/qwen3.8-27b'
+    openrouter: 'nvidia/nemotron-3.5-super-vl:free',
+    groq: 'openai/gpt-oss-120b'
 };
 
 let attachedFile = { name: '', content: '' };
@@ -308,7 +336,7 @@ function useSuggestion(text) {
 }
 
 function getActiveProvider() {
-    return (PROVIDERS[provider] && PROVIDERS[provider].models.length) ? PROVIDERS[provider] : PROVIDERS.groq;
+    return PROVIDERS[provider] || PROVIDERS.openrouter;
 }
 
 function getActiveModel() {
@@ -338,10 +366,11 @@ function chooseModelForTask(text, hasImages, hasDoc) {
         if (!model || !hasKey(providerId)) return null;
         return { providerId, modelId, model, reason };
     };
-    const anyKey = hasKey('groq');
+    const anyKey = hasKey('openrouter') || hasKey('groq');
 
     if (hasImages) {
-        return pick('groq', 'qwen/qwen3.8-27b', 'it can read images');
+        return pick('openrouter', 'nvidia/nemotron-3.5-super-vl:free', 'it can read images') ||
+            pick('groq', 'qwen/qwen3.8-27b', 'it can read images');
     }
 
     const codeOrMath = /(^|\s)(code|coding|program|script|function|algorithm|debug|sql|python|javascript|typescript|regex|api|calculate|compute|math|equation|integral|derivative|statistics|probability|sum|average|mean|median|percentage|percent|convert|solve|factorial|square root|compound interest|total cost|how many)/.test(lower) ||
@@ -352,21 +381,24 @@ function chooseModelForTask(text, hasImages, hasDoc) {
 
     if (codeOrMath && !longOrDoc) {
         return pick('groq', 'openai/gpt-oss-120b', 'it is strongest at reasoning and code') ||
+            pick('openrouter', 'nvidia/nemotron-3.5-super-vl:free', 'it handles complex reasoning') ||
             pick('groq', 'qwen/qwen3.8-27b', 'it is a balanced reasoning model');
     }
 
     if (longOrDoc) {
-        return pick('groq', 'qwen/qwen3.8-27b', 'it handles long, detailed input') ||
-            pick('groq', 'openai/gpt-oss-120b', 'it handles long, detailed input');
+        return pick('openrouter', 'nvidia/nemotron-3.5-super-vl:free', 'it has the largest context window') ||
+            pick('groq', 'openai/gpt-oss-120b', 'it handles long, detailed input') ||
+            pick('groq', 'qwen/qwen3.8-27b', 'it handles long input');
     }
 
     if (quick) {
         return pick('groq', 'openai/gpt-oss-20b', 'it is the fastest option') ||
+            pick('openrouter', 'nvidia/nemotron-3.5-lightning:free', 'it is the fastest option') ||
             pick('groq', 'qwen/qwen3.8-27b', 'it is a balanced option');
     }
 
     if (!hasKey(provider)) {
-        return pick('groq', 'qwen/qwen3.8-27b', 'this is the default model') ||
+        return pick('openrouter', 'nvidia/nemotron-3.5-super-vl:free', 'this is the default model') ||
             pick('groq', 'openai/gpt-oss-120b', 'this is the default model');
     }
     return anyKey ? null : null;
@@ -1290,10 +1322,7 @@ window.addEventListener('resize', () => {
 });
 
 function init() {
-    // OpenRouter is retired (its NVIDIA models stopped working): never use or
-    // keep an old OpenRouter key.
-    KEYS.openrouter = '';
-    safeStorageRemove('yanai_or_key');
+    KEYS.openrouter = sanitizeApiKey(safeStorageGet('yanai_or_key') || '');
     KEYS.groq = sanitizeApiKey(safeStorageGet('yanai_groq_key') || '');
 
     autoModelSelect = safeStorageGet('yanai_auto_model') !== '0';
@@ -1311,7 +1340,7 @@ function init() {
     updateSearchToggleState();
 
     const savedProvider = safeStorageGet('yanai_provider');
-    if (savedProvider && PROVIDERS[savedProvider] && PROVIDERS[savedProvider].models.length) provider = savedProvider;
+    if (savedProvider && PROVIDERS[savedProvider]) provider = savedProvider;
 
     const savedModelsRaw = safeStorageGet('yanai_models');
     if (savedModelsRaw) {
@@ -1397,6 +1426,7 @@ function init() {
     renderChatList();
     startRateTicker();
     showOnboardingIfNeeded();
+    refreshOpenRouterLimits(true);
     window.addEventListener('paste', handlePaste);
 
     // Enter sends; Shift+Enter inserts a newline. IME composition is
@@ -1567,7 +1597,7 @@ function renderComposerModelMenu() {
         </button>
         <div class="mx-2 my-1.5 border-t" style="border-color: var(--border);"></div>`;
 
-    menu.innerHTML = autoRow + Object.keys(PROVIDERS).filter(pid => PROVIDERS[pid].models.length).map(pid => {
+    menu.innerHTML = autoRow + Object.keys(PROVIDERS).map(pid => {
         const p = PROVIDERS[pid];
         const heading = `
             <div class="flex items-baseline justify-between gap-2 px-3 pt-2.5 pb-1 ${pid === 'groq' ? 'mt-1 border-t' : ''}" style="${pid === 'groq' ? 'border-color: var(--border);' : ''}">
@@ -1679,7 +1709,7 @@ function updateHeaderUsage() {
 }
 
 function setProvider(providerId) {
-    if (!PROVIDERS[providerId] || !PROVIDERS[providerId].models.length) return;
+    if (!PROVIDERS[providerId]) return;
     provider = providerId;
     safeStorageSet('yanai_provider', providerId);
     renderModelSelector();
@@ -1763,6 +1793,7 @@ function toggleSettingsModal() {
     modal.classList.toggle('hidden');
     if (opening) {
         modal.classList.remove('settings-focused');
+        document.getElementById('settings-api-key').value = KEYS.openrouter;
         document.getElementById('settings-groq-key').value = KEYS.groq;
         syncSettingsControls();
         updateGeneralStatus();
@@ -1811,7 +1842,7 @@ function showOnboardingIfNeeded() {
     populateOnboardingModels();
     const sel = document.getElementById('onboard-model');
     if (sel) {
-        const def = 'groq::qwen/qwen3.8-27b';
+        const def = 'openrouter::nvidia/nemotron-3.5-super-vl:free';
         if ([...sel.options].some(o => o.value === def)) sel.value = def;
     }
     const orInput = document.getElementById('onboard-key-openrouter');
@@ -1876,6 +1907,7 @@ function openSettingsTab(tabId) {
     modal.classList.toggle('settings-focused', focused);
     if (modal.classList.contains('hidden')) {
         modal.classList.remove('hidden');
+        document.getElementById('settings-api-key').value = KEYS.openrouter;
         document.getElementById('settings-groq-key').value = KEYS.groq;
         syncSettingsControls();
         updateGeneralStatus();
@@ -2020,9 +2052,19 @@ async function testSearchProxy() {
 }
 
 function saveSettings() {
+    const orInput = document.getElementById('settings-api-key');
     const groqInput = document.getElementById('settings-groq-key');
+    const newOrKey = sanitizeApiKey(orInput ? orInput.value : '');
     const newGroqKey = sanitizeApiKey(groqInput ? groqInput.value : '');
 
+    if (newOrKey) {
+        KEYS.openrouter = newOrKey;
+        safeStorageSet('yanai_or_key', newOrKey);
+        // A new key may belong to a different account, so drop cached counts.
+        rateState.openrouter.live = null;
+        rateState.openrouter.lastFetch = 0;
+        persistRateState();
+    }
     if (newGroqKey) {
         KEYS.groq = newGroqKey;
         safeStorageSet('yanai_groq_key', newGroqKey);
@@ -2188,7 +2230,7 @@ async function importData(event) {
         });
         persistSelectedModels();
     }
-    if (prefs.provider && PROVIDERS[prefs.provider] && PROVIDERS[prefs.provider].models.length) {
+    if (prefs.provider && PROVIDERS[prefs.provider]) {
         provider = prefs.provider;
         safeStorageSet('yanai_provider', provider);
     }
