@@ -37,7 +37,9 @@
       "logo.svg",
       "images.js",
       "manifest.webmanifest",
-      "sw.js"
+      "sw.js",
+      "favicon-32.png",
+      "icon-180.png"
     ],
     "publish": [
       {

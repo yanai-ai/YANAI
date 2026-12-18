@@ -4592,6 +4592,9 @@ if (NATIVE && NATIVE.onUpdateStatus) {
             case 'ready':
                 showBanner(`Yanai AI ${status.version} is ready.`, 'Restart & update', () => NATIVE.installUpdateNow());
                 break;
+            case 'web-ready':
+                showBanner('A new version of Yanai AI is ready.', 'Reload now', () => NATIVE.reloadApp && NATIVE.reloadApp());
+                break;
             case 'manual':
                 pendingUrl = status.url;
                 showBanner(`Yanai AI ${status.version} is available.`, 'Download', () => NATIVE.openDownloadPage(pendingUrl));

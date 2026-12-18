@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('yanaiNative', {
     storageSet: (key, value) => ipcRenderer.sendSync('yanai:set', key, value),
     storageRemove: (key) => { ipcRenderer.sendSync('yanai:remove', key); },
     onUpdateStatus: (cb) => ipcRenderer.on('yanai:update', (_e, status) => cb(status)),
+    reloadApp: () => ipcRenderer.send('yanai:reload'),
     installUpdateNow: () => ipcRenderer.send('yanai:install-update'),
     openDownloadPage: (url) => ipcRenderer.send('yanai:open-external', url)
 });

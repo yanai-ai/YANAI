@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Yanai AI | Intelligence</title>
     <meta name="theme-color" content="#0b0b0d">
-    <link rel="icon" href="icon.svg" type="image/svg+xml">
+    <link rel="icon" href="favicon-32.png?v=3" sizes="32x32" type="image/png">
+    <link rel="icon" href="icon.svg?v=3" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="icon-180.png?v=3">
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#0b0b0d">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -690,7 +692,7 @@
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
                         </button>
                         <h2 class="text-[15px] font-bold tracking-tight" style="color: var(--text-primary);">Image Studio</h2>
-                        <span class="chip text-[10px] font-bold uppercase tracking-wider hidden sm:inline-flex">OpenRouter</span>
+                        <span class="chip text-[10px] font-bold uppercase tracking-wider hidden sm:inline-flex">Free</span>
                     </div>
                     <button type="button" onclick="closeImageStudio()" class="btn-secondary btn-sm" style="padding: .35rem .8rem;">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
@@ -699,38 +701,32 @@
                 </header>
                 <div class="img-body">
                     <aside class="img-controls">
+                        <div id="img-mode" class="img-seg img-mode-seg" role="group" aria-label="Image mode"></div>
+                        <p id="img-mode-note" class="img-note"></p>
+
                         <label class="img-label" for="img-prompt">Describe your image</label>
-                        <textarea id="img-prompt" class="field img-prompt" rows="5" maxlength="4000" placeholder="A sleek chrome elephant made of glass and neon light, studio lighting, ultra detailed"></textarea>
+                        <textarea id="img-prompt" class="field img-prompt" rows="5" maxlength="2000" placeholder="A sleek elephant head logo, glowing blue gradient, minimal and futuristic"></textarea>
+                        <div id="img-svg-base" class="hidden img-note img-base">
+                            <span>Editing your previous artwork. Describe the change.</span>
+                            <button type="button" class="btn-ghost btn-sm" onclick="clearSvgBase()">Start fresh</button>
+                        </div>
 
                         <p class="img-label">Style</p>
                         <div id="img-styles" class="img-chips"></div>
 
-                        <label class="img-label" for="img-model">Model</label>
-                        <select id="img-model" class="field"></select>
-                        <p id="img-model-note" class="img-note"></p>
+                        <div data-modes="svg">
+                            <label class="img-label" for="img-svg-model">Drawing model</label>
+                            <select id="img-svg-model" class="field"></select>
+                            <p id="img-svg-model-note" class="img-note"></p>
+                        </div>
 
                         <p class="img-label">Aspect ratio</p>
                         <div id="img-ratios" class="img-chips"></div>
 
-                        <div class="img-row">
-                            <div>
-                                <label class="img-label" for="img-res">Resolution</label>
-                                <select id="img-res" class="field">
-                                    <option value="1K">1K (standard)</option>
-                                    <option value="2K">2K (sharper)</option>
-                                    <option value="4K">4K (max)</option>
-                                    <option value="">Model default</option>
-                                </select>
-                            </div>
-                            <div>
-                                <p class="img-label">Images</p>
-                                <div id="img-count" class="img-seg" role="group" aria-label="Number of images"></div>
-                            </div>
+                        <div data-modes="svg">
+                            <p class="img-label">Images</p>
+                            <div id="img-count" class="img-seg" role="group" aria-label="Number of images"></div>
                         </div>
-
-                        <p class="img-label">Reference images <span style="font-weight:500; text-transform:none; letter-spacing:0;">(optional: edit or restyle)</span></p>
-                        <div id="img-refs" class="img-refs"></div>
-                        <input type="file" id="img-ref-input" accept="image/*" multiple class="hidden">
 
                         <div class="img-actions">
                             <button type="button" id="img-generate" class="btn-primary img-generate" onclick="generateImages()">
@@ -749,7 +745,7 @@
                         <div id="img-empty" class="img-empty">
                             <img src="logo.svg" alt="" width="64" height="64" draggable="false">
                             <p class="text-sm font-semibold" style="color: var(--text-primary);">Nothing here yet</p>
-                            <p class="text-xs" style="color: var(--text-muted); max-width: 22rem;">Describe an image on the left and press Generate. Images are saved on this device, so they are here next time you open the app.</p>
+                            <p class="text-xs" style="color: var(--text-muted); max-width: 22rem;">Describe an image on the left and press Generate. It is free: it uses the keys you already added. Images are saved on this device, so they are here next time you open the app.</p>
                         </div>
                         <div id="img-grid" class="img-grid"></div>
                     </div>
@@ -770,7 +766,7 @@
                         <p id="img-viewer-meta" class="img-note"></p>
                         <div class="img-viewer-actions">
                             <button type="button" class="btn-primary" onclick="downloadViewerImage()">Download</button>
-                            <button type="button" class="btn-secondary" onclick="viewerUseAsReference()">Edit this image</button>
+                            <button type="button" id="img-viewer-edit" class="btn-secondary" onclick="viewerUseAsReference()">Edit this artwork</button>
                             <button type="button" class="btn-secondary" onclick="viewerReusePrompt()">Reuse prompt</button>
                             <button type="button" class="btn-secondary" onclick="viewerCopyPrompt()">Copy prompt</button>
                             <button type="button" class="btn-danger" onclick="viewerDelete()">Delete</button>

@@ -4,6 +4,11 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 
 const RELEASES_URL = 'https://github.com/yanai-ai/YANAI/releases/latest';
+// The website files are refreshed from GitHub Pages at launch, so most updates
+// arrive instantly without reinstalling. Only changes to this shell need an installer.
+const WEB_BASE = 'https://yanai-ai.github.io/YANAI/';
+const WEB_FILES = ['index.html', 'app.js', 'early.js', 'images.js', 'styles.css', 'logo.svg', 'icon.svg', 'icon.png',
+    'favicon-32.png', 'icon-180.png', 'manifest.webmanifest'];
 // Keys holding API secrets are encrypted with the OS keychain when available.
 const SECRET_KEYS = new Set(['yanai_or_key', 'yanai_groq_key']);
 
@@ -64,8 +69,56 @@ ipcMain.on('yanai:open-external', (_e, url) => {
     if (/^https:\/\//i.test(String(url))) shell.openExternal(url);
 });
 
+
+let webDir = '';
+function webCacheValid() {
+    try {
+        const meta = JSON.parse(fs.readFileSync(path.join(webDir, 'meta.json'), 'utf8'));
+        return meta.shell === app.getVersion() && WEB_FILES.every((f) => fs.existsSync(path.join(webDir, f)));
+    } catch (e) { return false; }
+}
+// Downloads every web file into a temp folder and swaps it in only if all succeeded.
+// Resolves true when newer content was installed, false otherwise. Never throws.
+async function syncWebContent(timeoutMs) {
+    const tmp = webDir + '.tmp';
+    try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        fs.rmSync(tmp, { recursive: true, force: true });
+        fs.mkdirSync(tmp, { recursive: true });
+        const changed = [];
+        await Promise.all(WEB_FILES.map(async (f) => {
+            const res = await fetch(WEB_BASE + f + '?t=' + Date.now(), { signal: ctrl.signal, cache: 'no-store' });
+            if (!res.ok) throw new Error(f + ' ' + res.status);
+            const buf = Buffer.from(await res.arrayBuffer());
+            if (!buf.length) throw new Error(f + ' empty');
+            fs.writeFileSync(path.join(tmp, f), buf);
+            let old = null;
+            try { old = fs.readFileSync(path.join(webCacheValid() ? webDir : path.join(app.getAppPath(), '.none'), f)); } catch (e) { /* none */ }
+            if (!old || !old.equals(buf)) changed.push(f);
+        }));
+        clearTimeout(timer);
+        if (!/<html/i.test(fs.readFileSync(path.join(tmp, 'index.html'), 'utf8'))) throw new Error('bad index');
+        fs.writeFileSync(path.join(tmp, 'meta.json'), JSON.stringify({ shell: app.getVersion(), at: Date.now() }));
+        fs.rmSync(webDir, { recursive: true, force: true });
+        fs.renameSync(tmp, webDir);
+        return changed.length > 0;
+    } catch (e) {
+        try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e2) { /* ignore */ }
+        return false;
+    }
+}
+
 function sendUpdate(status) {
     if (win && !win.isDestroyed()) win.webContents.send('yanai:update', status);
+}
+
+function setupWebUpdates() {
+    ipcMain.on('yanai:reload', () => { if (win && !win.isDestroyed()) win.loadURL('app://yanai/index.html'); });
+    const check = async () => {
+        if (await syncWebContent(15000)) sendUpdate({ state: 'web-ready' });
+    };
+    setInterval(check, 4 * 60 * 60 * 1000);
 }
 
 function setupUpdates() {
@@ -118,7 +171,7 @@ function createWindow() {
     setupUpdates();
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
     loadStore();
 
     // Serve the bundled site from a real origin (app://yanai) instead of file://,
@@ -128,8 +181,10 @@ app.whenReady().then(() => {
         const { pathname } = new URL(request.url);
         let rel = decodeURIComponent(pathname);
         if (rel === '/' || rel === '') rel = '/index.html';
-        const full = path.normalize(path.join(root, rel));
+        let full = path.normalize(path.join(root, rel));
         if (!full.startsWith(root)) return new Response('Forbidden', { status: 403 });
+        const name = rel.replace(/^\//, '');
+        if (WEB_FILES.includes(name) && webCacheValid()) full = path.join(webDir, name);
         return net.fetch(pathToFileURL(full).toString());
     });
 
@@ -148,7 +203,10 @@ app.whenReady().then(() => {
         cb({ responseHeaders: headers });
     });
 
+    webDir = path.join(app.getPath('userData'), 'web');
+    if (app.isPackaged) await syncWebContent(3500);
     createWindow();
+    setupWebUpdates();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 

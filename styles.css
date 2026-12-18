@@ -788,3 +788,10 @@ button.status-banner:hover { border-color: var(--warning); }
 .img-controls .field, .img-controls select, .img-controls textarea { width: 100%; box-sizing: border-box; }
 .img-controls { box-sizing: border-box; }
 #image-studio .hidden, #img-viewer .hidden { display: none !important; }
+.img-mode-seg { height: auto; }
+.img-mode-seg button { padding: .55rem .25rem; font-size: .72rem; line-height: 1.2; }
+.img-base { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .45rem .6rem; border: 1px dashed var(--border-strong); border-radius: .6rem; }
+.img-base.hidden { display: none; }
+[data-modes].mode-off { display: none !important; }
+
+.img-controls > * { flex-shrink: 0; }

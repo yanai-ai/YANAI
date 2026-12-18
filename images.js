@@ -1,66 +1,61 @@
-// Image Studio: text-to-image and image-to-image through the OpenRouter Images API.
-// Relies on helpers from app.js (KEYS, showToast, escapeHtml, safeStorageGet/Set,
-// openRouterReferer, openSettingsTab). Generated images are stored in IndexedDB.
+// Image Studio (free and open source only).
+//  - Vector art: a chat model from the keys you already added (Groq, OpenRouter free) writes SVG.
+//  - Photo: the free, keyless Pollinations service.
+// Relies on helpers from app.js (KEYS, PROVIDERS, showToast, escapeHtml, safeStorageGet/Set,
+// sanitizeApiKey, openRouterReferer, openSettingsTab). Images are stored in IndexedDB.
 (function () {
     'use strict';
 
-    const IMAGES_ENDPOINT = 'https://openrouter.ai/api/v1/images';
-    const IMAGE_MODELS_ENDPOINT = 'https://openrouter.ai/api/v1/images/models';
-    const MAX_REFS = 4;
-    const MAX_JOBS = 4;
+    const MAX_JOBS = 3;
 
-    // Presets point at the current leaders; the first slug that exists on OpenRouter is used,
-    // so the picks keep working when a model is renamed or retired.
-    const PRESETS = [
+    const MODES = [
         {
-            id: 'value', label: 'Best value (recommended)',
-            note: 'Nano Banana 3: near the top of the Artificial Analysis image ranking at roughly a sixth of the price of the leader. Great text and edits.',
-            slugs: ['google/gemini-nano-banana-3', 'google/gemini-3.1-flash-image', 'google/gemini-nano-banana-2.1']
+            id: 'svg', title: 'Vector art', sub: 'Uses your keys',
+            note: 'Draws with the chat models your keys already unlock (Groq or OpenRouter free). A language model writes the artwork as SVG, so it suits logos, icons, illustrations and posters rather than photos. You can keep asking it to change the result.'
         },
         {
-            id: 'quality', label: 'Maximum quality',
-            note: 'GPT Image 2.6: ranked first on Artificial Analysis for text-to-image. The most expensive option (about $0.20 per image).',
-            slugs: ['openai/gpt-image-2.6-sunburst', 'openai/gpt-image-2.5-sunburst', 'openai/gpt-image-2']
-        },
-        {
-            id: 'fast', label: 'Fast and cheap',
-            note: 'Low cost for quick drafts and lots of tries.',
-            slugs: ['recraft/recraft-v4.1-flash-v2', 'black-forest-labs/flux.2-klein-4b', 'openai/gpt-image-1-mini']
-        },
-        {
-            id: 'vector', label: 'Vector / SVG (logos, icons)',
-            note: 'Recraft V4.1 Vector returns editable SVG artwork.',
-            slugs: ['recraft/recraft-v4.1-vector']
+            id: 'photo', title: 'Photo', sub: 'Free, no key',
+            note: 'Photo-style images from the free, open Pollinations service. No key needed, but it is a shared third-party service: your prompt is sent to it, results are public by link, images are small (up to 768 px), it allows roughly one image per 45 seconds, and it can be slow or busy.'
         }
     ];
 
-    const STYLES = [
-        { id: 'none', label: 'None', suffix: '' },
-        { id: 'photo', label: 'Photo', suffix: 'photorealistic photograph, natural lighting, sharp focus, high detail' },
-        { id: 'cinematic', label: 'Cinematic', suffix: 'cinematic still, dramatic lighting, shallow depth of field, film grain' },
-        { id: 'illustration', label: 'Illustration', suffix: 'detailed digital illustration, clean lines, rich colors' },
-        { id: '3d', label: '3D render', suffix: 'high quality 3D render, soft studio lighting, subtle reflections' },
-        { id: 'anime', label: 'Anime', suffix: 'anime style, vibrant colors, expressive, detailed background' },
-        { id: 'logo', label: 'Logo', suffix: 'minimal modern logo design, flat vector style, centered, clean background' },
-        { id: 'watercolor', label: 'Watercolor', suffix: 'delicate watercolor painting, soft washes, paper texture' }
-    ];
+    const STYLES = {
+        svg: [
+            { id: 'none', label: 'None', suffix: '' },
+            { id: 'gradient', label: 'Gradient', suffix: 'smooth modern gradients, soft glow, polished' },
+            { id: 'flat', label: 'Flat', suffix: 'flat design, bold shapes, limited palette' },
+            { id: 'neon', label: 'Neon', suffix: 'dark background, neon glow, futuristic, cyberpunk' },
+            { id: 'minimal', label: 'Minimal', suffix: 'minimal, geometric, lots of negative space' },
+            { id: 'isometric', label: 'Isometric', suffix: 'isometric illustration, clean angles, soft shadows' },
+            { id: 'cartoon', label: 'Cartoon', suffix: 'friendly cartoon illustration, thick outlines, bright colors' },
+            { id: 'logo', label: 'Logo', suffix: 'professional logo mark, centered, simple, scalable' }
+        ],
+        photo: [
+            { id: 'none', label: 'None', suffix: '' },
+            { id: 'photo', label: 'Photo', suffix: 'photorealistic photograph, natural lighting, sharp focus, high detail' },
+            { id: 'cinematic', label: 'Cinematic', suffix: 'cinematic still, dramatic lighting, shallow depth of field' },
+            { id: 'illustration', label: 'Illustration', suffix: 'detailed digital illustration, rich colors' },
+            { id: '3d', label: '3D render', suffix: 'high quality 3D render, soft studio lighting' },
+            { id: 'anime', label: 'Anime', suffix: 'anime style, vibrant colors, detailed background' },
+            { id: 'watercolor', label: 'Watercolor', suffix: 'delicate watercolor painting, soft washes, paper texture' }
+        ]
+    };
 
-    const RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
+    const RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16'];
 
     const state = {
         ready: false,
-        models: null,          // array of {id, name} once loaded, or null
-        modelsLoading: false,
+        mode: 'svg',
         style: 'none',
         ratio: '1:1',
         count: 1,
-        refs: [],              // data URLs
         gallery: [],           // saved records, newest first
         pending: [],           // in-flight placeholder cards
         thumbUrls: new Map(),  // id -> object URL
         viewerId: null,
         abort: null,
-        busy: false
+        busy: false,
+        svgBase: null          // SVG markup being edited
     };
 
     const $ = (id) => document.getElementById(id);
@@ -85,8 +80,7 @@
         const db = await openDb();
         return new Promise((resolve, reject) => {
             const tx = db.transaction('images', mode);
-            const store = tx.objectStore('images');
-            const result = fn(store);
+            const result = fn(tx.objectStore('images'));
             tx.oncomplete = () => resolve(result && 'result' in result ? result.result : undefined);
             tx.onerror = () => reject(tx.error);
             tx.onabort = () => reject(tx.error);
@@ -97,10 +91,7 @@
     const dbDelete = (id) => dbTx('readwrite', (s) => s.delete(id));
     const dbClear = () => dbTx('readwrite', (s) => s.clear());
 
-    // ---------- small helpers ----------
-    function getKey() {
-        try { return (typeof KEYS !== 'undefined' && KEYS.openrouter) ? KEYS.openrouter : ''; } catch (e) { return ''; }
-    }
+    // ---------- helpers ----------
     function pref(key, fallback) {
         try { const v = safeStorageGet('yanai_img_' + key); return v == null ? fallback : v; } catch (e) { return fallback; }
     }
@@ -110,26 +101,12 @@
     function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
     function extFor(type) {
         if (/svg/.test(type)) return 'svg';
-        if (/jpe?g/.test(type)) return 'jpg';
+        if (/png/.test(type)) return 'png';
         if (/webp/.test(type)) return 'webp';
-        if (/gif/.test(type)) return 'gif';
-        return 'png';
+        return 'jpg';
     }
-    function b64ToBlob(b64, type) {
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        return new Blob([bytes], { type: type || 'image/png' });
-    }
-    function blobToDataUrl(blob) {
-        return new Promise((resolve, reject) => {
-            const r = new FileReader();
-            r.onload = () => resolve(r.result);
-            r.onerror = () => reject(r.error);
-            r.readAsDataURL(blob);
-        });
-    }
-    function thumbUrl(rec) {
+    function srcFor(rec) {
+        if (rec.remoteUrl) return rec.remoteUrl;
         let url = state.thumbUrls.get(rec.id);
         if (!url) { url = URL.createObjectURL(rec.blob); state.thumbUrls.set(rec.id, url); }
         return url;
@@ -138,208 +115,263 @@
         const url = state.thumbUrls.get(id);
         if (url) { URL.revokeObjectURL(url); state.thumbUrls.delete(id); }
     }
-    function currentStyle() { return STYLES.find((s) => s.id === state.style) || STYLES[0]; }
-
-    // ---------- model list ----------
-    function resolvePreset(preset) {
-        if (!state.models) return preset.slugs[0];
-        const have = new Set(state.models.map((m) => m.id));
-        return preset.slugs.find((s) => have.has(s)) || null;
+    function hasTextKey() {
+        try { return !!(KEYS.openrouter || KEYS.groq); } catch (e) { return false; }
     }
-    function selectedModel() {
-        const val = $('img-model').value || '';
-        if (val.startsWith('preset:')) {
-            const preset = PRESETS.find((p) => p.id === val.slice(7));
-            return preset ? resolvePreset(preset) : null;
-        }
-        return val.startsWith('model:') ? val.slice(6) : null;
+    function currentStyle() {
+        return (STYLES[state.mode] || []).find((s) => s.id === state.style) || STYLES[state.mode][0];
     }
-    function renderModelSelect() {
-        const sel = $('img-model');
-        const saved = pref('model', 'preset:value');
-        let html = '<optgroup label="Recommended">';
-        PRESETS.forEach((p) => { html += `<option value="preset:${p.id}">${escapeHtml(p.label)}</option>`; });
-        html += '</optgroup>';
-        if (state.models && state.models.length) {
-            html += '<optgroup label="All image models on OpenRouter">';
-            state.models.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((m) => {
-                html += `<option value="model:${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`;
-            });
-            html += '</optgroup>';
-        }
-        sel.innerHTML = html;
-        sel.value = saved;
-        if (sel.value !== saved) sel.value = 'preset:value';
-        updateModelNote();
+    function pixelSize(ratio, longSide) {
+        const [w, h] = ratio.split(':').map(Number);
+        const k = longSide / Math.max(w, h);
+        return [Math.max(256, Math.round(w * k / 16) * 16), Math.max(256, Math.round(h * k / 16) * 16)];
     }
-    function updateModelNote() {
-        const note = $('img-model-note');
-        const val = $('img-model').value || '';
-        if (val.startsWith('preset:')) {
-            const preset = PRESETS.find((p) => p.id === val.slice(7));
-            const slug = preset ? resolvePreset(preset) : null;
-            note.textContent = preset
-                ? (slug ? `${preset.note} (${slug})` : `${preset.note} This model is not currently listed on OpenRouter; pick another.`)
-                : '';
-        } else {
-            note.textContent = val.startsWith('model:') ? val.slice(6) : '';
-        }
-    }
-    async function loadModels() {
-        if (state.modelsLoading || state.models) return;
-        state.modelsLoading = true;
-        try {
-            const headers = {};
-            const key = getKey();
-            if (key) headers['Authorization'] = 'Bearer ' + key;
-            const res = await fetch(IMAGE_MODELS_ENDPOINT, { headers });
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            const json = await res.json();
-            const list = (json && json.data || [])
-                .filter((m) => m && m.id)
-                .map((m) => ({ id: String(m.id), name: String(m.name || m.id) }));
-            if (list.length) {
-                state.models = list;
-                renderModelSelect();
-            }
-        } catch (e) {
-            // Keep the built-in presets if the list cannot be loaded.
-        } finally {
-            state.modelsLoading = false;
-        }
+    function viewBoxFor(ratio) {
+        const [w, h] = ratio.split(':').map(Number);
+        const k = 1000 / Math.max(w, h);
+        return [Math.round(w * k), Math.round(h * k)];
     }
 
-    // ---------- UI construction ----------
+    // ---------- UI ----------
     function renderChips() {
-        $('img-styles').innerHTML = STYLES.map((s) =>
+        if (!(STYLES[state.mode] || []).some((s) => s.id === state.style)) state.style = 'none';
+        $('img-styles').innerHTML = STYLES[state.mode].map((s) =>
             `<button type="button" class="img-chip" data-style="${s.id}" aria-pressed="${s.id === state.style}">${escapeHtml(s.label)}</button>`).join('');
         $('img-ratios').innerHTML = RATIOS.map((r) =>
             `<button type="button" class="img-chip" data-ratio="${r}" aria-pressed="${r === state.ratio}">${r}</button>`).join('');
-        $('img-count').innerHTML = [1, 2, 3, 4].map((n) =>
+        $('img-count').innerHTML = [1, 2, 3].map((n) =>
             `<button type="button" data-count="${n}" aria-pressed="${n === state.count}">${n}</button>`).join('');
-    }
-    function renderRefs() {
-        const box = $('img-refs');
-        let html = state.refs.map((src, i) =>
-            `<div class="img-ref"><img src="${src}" alt="Reference ${i + 1}"><button type="button" data-ref="${i}" aria-label="Remove reference ${i + 1}">&times;</button></div>`).join('');
-        if (state.refs.length < MAX_REFS) html += '<button type="button" class="img-ref-add" id="img-ref-add" aria-label="Add reference image">+</button>';
-        box.innerHTML = html;
     }
     function updateKeyNote() {
         const note = $('img-key-note');
-        if (getKey()) {
-            note.innerHTML = 'Images are billed by OpenRouter from your credits. <a href="https://openrouter.ai/credits" target="_blank" rel="noopener">Add credits</a>';
-        } else {
-            note.innerHTML = 'An OpenRouter API key with credits is needed to create images. <a href="#" id="img-key-link">Add your key</a>';
-            const link = $('img-key-link');
-            if (link) link.onclick = (e) => { e.preventDefault(); openSettingsTab('api-keys'); };
+        note.innerHTML = '';
+        if (state.mode === 'svg' && !hasTextKey()) {
+            note.innerHTML = 'Add a free Groq or OpenRouter key to draw. <a href="#" id="img-key-link">Add your key</a>';
+            const l = $('img-key-link');
+            if (l) l.onclick = (e) => { e.preventDefault(); openSettingsTab('api-keys'); };
         }
     }
-
-    function cardHtml(rec) {
-        return `<button type="button" class="img-card" data-id="${rec.id}" aria-label="Open image: ${escapeHtml(rec.prompt.slice(0, 80))}">
-            <img src="${thumbUrl(rec)}" alt="${escapeHtml(rec.prompt.slice(0, 120))}" loading="lazy">
-            <span class="img-card-cap">${escapeHtml(rec.prompt)}</span></button>`;
-    }
-    function renderGrid() {
-        const grid = $('img-grid');
-        let html = '';
-        state.pending.forEach((p) => {
-            if (p.error) {
-                html += `<div class="img-card failed" data-pending="${p.id}"><span>${escapeHtml(p.error)}</span><button type="button" class="btn-secondary btn-sm" data-dismiss="${p.id}">Dismiss</button></div>`;
-            } else {
-                html += `<div class="img-card pending" data-pending="${p.id}"><div class="img-spinner"></div><span>Creating image…</span></div>`;
-            }
+    function renderModes() {
+        $('img-mode').innerHTML = MODES.map((m) =>
+            `<button type="button" data-mode="${m.id}" aria-pressed="${m.id === state.mode}"><strong>${escapeHtml(m.title)}</strong><br><span style="font-weight:500;opacity:.75;">${escapeHtml(m.sub)}</span></button>`).join('');
+        const mode = MODES.find((m) => m.id === state.mode);
+        $('img-mode-note').textContent = mode ? mode.note : '';
+        document.querySelectorAll('#image-studio [data-modes]').forEach((el) => {
+            el.classList.toggle('mode-off', !el.dataset.modes.split(' ').includes(state.mode));
         });
-        html += state.gallery.map(cardHtml).join('');
-        grid.innerHTML = html;
-        const total = state.gallery.length;
-        $('img-total').textContent = String(total);
-        $('img-empty').classList.toggle('hidden', total > 0 || state.pending.length > 0);
-        $('img-clear').classList.toggle('hidden', total === 0);
+        $('img-svg-base').classList.toggle('hidden', !(state.mode === 'svg' && state.svgBase));
+        $('img-prompt').placeholder = state.mode === 'svg' && state.svgBase
+            ? 'Describe the change, e.g. "make the background a night sky"'
+            : (state.mode === 'photo'
+                ? 'A golden retriever puppy in a sunny meadow, shallow depth of field'
+                : 'A sleek elephant head logo, glowing blue gradient, minimal and futuristic');
+        renderChips();
+        renderSvgModels();
+        updateKeyNote();
+    }
+    function setMode(id) {
+        if (!MODES.some((m) => m.id === id)) return;
+        state.mode = id;
+        setPref('mode', id);
+        renderModes();
+    }
+    function clearSvgBase() { state.svgBase = null; renderModes(); }
+
+    // ---------- vector art: a chat model writes SVG ----------
+    function svgModelChoices() {
+        const out = [];
+        try {
+            Object.keys(PROVIDERS).forEach((pid) => {
+                if (!KEYS[pid]) return;
+                PROVIDERS[pid].models.forEach((m) => out.push({ providerId: pid, model: m, value: pid + '|' + m.id, label: `${m.name} (${PROVIDERS[pid].label})` }));
+            });
+        } catch (e) { /* ignore */ }
+        // Larger reasoning models draw best; list them first.
+        const rank = (c) => /gpt-oss-120b/.test(c.model.id) ? 0 : /gpt-oss-20b/.test(c.model.id) ? 1 : /qwen/.test(c.model.id) ? 2 : 3;
+        return out.sort((a, b) => rank(a) - rank(b));
+    }
+    function renderSvgModels() {
+        const sel = $('img-svg-model');
+        const list = svgModelChoices();
+        const saved = pref('svgmodel', '');
+        sel.innerHTML = list.length
+            ? list.map((c) => `<option value="${escapeHtml(c.value)}">${escapeHtml(c.label)}</option>`).join('')
+            : '<option value="">Add an API key first</option>';
+        if (list.some((c) => c.value === saved)) sel.value = saved;
+        $('img-svg-model-note').textContent = list.length
+            ? 'GPT-OSS 120B usually draws the most detailed art.'
+            : 'No chat model is available until you add a Groq or OpenRouter key.';
+    }
+    function selectedSvgModel() {
+        const v = $('img-svg-model').value;
+        return svgModelChoices().find((c) => c.value === v) || null;
     }
 
-    // ---------- generation ----------
-    function errorMessage(status, body) {
+    const SVG_SYSTEM = 'You are a world-class SVG illustrator. Reply with ONE complete, valid <svg> element and nothing else: no markdown fences, no explanation. ' +
+        'Rules: include xmlns="http://www.w3.org/2000/svg" and a viewBox of the exact size given by the user. Use only inline shapes, paths, gradients (linearGradient/radialGradient), filters, clipPaths and masks. ' +
+        'Never use <script>, <image>, <foreignObject>, external URLs or fonts. Use <text> only if the user asks for words. Build a rich, polished, professional composition: ' +
+        'a strong focal subject, layered depth, considered colour palette, smooth gradients and soft lighting, clean geometry, and a fully painted background that fills the canvas edge to edge. Keep it under about 9000 characters.';
+
+    function sanitizeSvg(markup) {
+        let text = String(markup || '');
+        text = text.replace(/```(?:svg|xml|html)?/gi, '');
+        const start = text.search(/<svg[\s>]/i);
+        const end = text.toLowerCase().lastIndexOf('</svg>');
+        if (start === -1 || end === -1 || end < start) throw new Error('The model did not finish a complete SVG (it may have run out of room). Try again or use a shorter prompt.');
+        text = text.slice(start, end + 6);
+        const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+        if (doc.querySelector('parsererror')) throw new Error('The model returned broken SVG. Try again.');
+        const root = doc.documentElement;
+        root.querySelectorAll('script, foreignObject, image, iframe, audio, video, set, animate, animateTransform, animateMotion').forEach((n) => n.remove());
+        [root].concat(Array.from(root.querySelectorAll('*'))).forEach((el) => {
+            Array.from(el.attributes).forEach((attr) => {
+                const name = attr.name.toLowerCase();
+                const val = attr.value.trim();
+                if (name.startsWith('on')) el.removeAttribute(attr.name);
+                else if ((name === 'href' || name === 'xlink:href') && !val.startsWith('#')) el.removeAttribute(attr.name);
+                else if (/url\(\s*['"]?\s*(https?:|data:|\/\/)/i.test(val)) el.removeAttribute(attr.name);
+            });
+        });
+        root.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        if (!root.getAttribute('viewBox')) {
+            const w = parseFloat(root.getAttribute('width')) || 1000;
+            const h = parseFloat(root.getAttribute('height')) || 1000;
+            root.setAttribute('viewBox', `0 0 ${w} ${h}`);
+        }
+        root.removeAttribute('width');
+        root.removeAttribute('height');
+        return new XMLSerializer().serializeToString(root);
+    }
+
+    function errorMessage(label, status, body) {
         let detail = '';
         try {
             const j = JSON.parse(body);
             detail = (j.error && (j.error.message || j.error)) || j.message || '';
             if (typeof detail !== 'string') detail = JSON.stringify(detail);
         } catch (e) { detail = (body || '').slice(0, 200); }
-        if (status === 401 || status === 403) return 'OpenRouter rejected your API key. Check it in Settings > API Keys.';
-        if (status === 402) return 'Not enough OpenRouter credits for this image. Add credits at openrouter.ai/credits.';
-        if (status === 429) return 'Rate limited by OpenRouter. Wait a moment and try again.';
-        if (status === 502 || status === 503) return 'The image provider failed to finish this image. You were not charged. Try again or pick another model.';
-        return detail ? `${detail}` : `Image request failed (HTTP ${status}).`;
+        if (status === 401 || status === 403) return `${label} rejected your API key. Check it in Settings > API Keys.`;
+        if (status === 429) return `${label} is rate limiting free requests. Wait a minute and try again, or pick another drawing model.`;
+        return detail || `${label} request failed (HTTP ${status}).`;
     }
 
-    function buildBody(model, prompt, level, refs) {
-        const body = { model, prompt };
-        if (level < 2 && state.ratio) body.aspect_ratio = state.ratio;
-        const res = $('img-res').value;
-        if (level < 1 && res) body.resolution = res;
-        if (refs.length) {
-            body.input_references = refs.map((url) => ({ type: 'image_url', image_url: { url } }));
-        }
-        return body;
-    }
-
-    async function requestImage(model, prompt, refs, signal) {
-        const headers = {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + getKey(),
-            'HTTP-Referer': openRouterReferer(),
-            'X-Title': 'Yanai AI'
+    async function requestSvg(choice, prompt, signal) {
+        const [w, h] = viewBoxFor(state.ratio);
+        const isGroq = choice.providerId === 'groq';
+        const label = PROVIDERS[choice.providerId].label;
+        const userText = state.svgBase
+            ? `Here is the current SVG artwork:\n${state.svgBase}\n\nChange it as follows and return the complete updated SVG (viewBox "0 0 ${w} ${h}"): ${prompt}`
+            : `Draw this as an SVG with viewBox="0 0 ${w} ${h}": ${prompt}`;
+        const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + sanitizeApiKey(KEYS[choice.providerId]) };
+        if (!isGroq) { headers['HTTP-Referer'] = openRouterReferer(); headers['X-Title'] = 'Yanai AI'; }
+        const body = {
+            model: choice.model.id,
+            messages: [{ role: 'system', content: SVG_SYSTEM }, { role: 'user', content: userText }],
+            stream: false,
+            temperature: 0.9
         };
-        let lastError = null;
-        // Level 0 sends every option; later levels drop options a model may not support.
-        for (let level = 0; level < 3; level++) {
-            let promptText = prompt;
-            if (level === 2 && state.ratio !== '1:1') promptText += `. Aspect ratio ${state.ratio}.`;
-            const res = await fetch(IMAGES_ENDPOINT, {
-                method: 'POST', headers, signal,
-                body: JSON.stringify(buildBody(model, promptText, level, refs))
-            });
-            const text = await res.text();
-            if (res.ok) {
-                const json = JSON.parse(text);
-                const item = json && json.data && json.data[0];
-                if (!item) throw new Error('The model returned no image. Try again or pick another model.');
-                if (item.b64_json) {
-                    const type = item.media_type || 'image/png';
-                    return { blob: b64ToBlob(item.b64_json, type), type };
-                }
-                if (item.url) {
-                    const img = await fetch(item.url, { signal });
-                    const blob = await img.blob();
-                    return { blob, type: blob.type || 'image/png' };
-                }
-                throw new Error('The model returned an unreadable image.');
-            }
-            lastError = errorMessage(res.status, text);
-            // Only unsupported-parameter style failures are worth retrying with fewer options.
-            if (res.status !== 400 && res.status !== 422) break;
+        if (isGroq) {
+            body.max_completion_tokens = 6000;
+            if (/gpt-oss/.test(choice.model.id)) body.reasoning_effort = 'low';
+        } else {
+            body.max_tokens = 7000;
         }
-        throw new Error(lastError || 'Image request failed.');
+        const res = await fetch(isGroq ? GROQ_ENDPOINT : OPENROUTER_ENDPOINT, { method: 'POST', headers, signal, body: JSON.stringify(body) });
+        const text = await res.text();
+        if (!res.ok) throw new Error(errorMessage(label, res.status, text));
+        let content = '';
+        let json = null;
+        try { json = JSON.parse(text); } catch (e) { throw new Error('Unreadable response from the model.'); }
+        if (json.error) throw new Error(json.error.message || 'The provider returned an error.');
+        content = (json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content) || '';
+        const svg = sanitizeSvg(content);
+        return { blob: new Blob([svg], { type: 'image/svg+xml' }), type: 'image/svg+xml', svg, model: choice.model.name };
     }
+
+    // ---------- photo: free keyless Pollinations ----------
+    function loadRemoteImage(url, signal) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            const timer = setTimeout(() => { img.src = ''; reject(new Error('The free photo service took too long. Try again in a minute.')); }, 120000);
+            const onAbort = () => { clearTimeout(timer); img.src = ''; reject(new DOMException('Aborted', 'AbortError')); };
+            if (signal) signal.addEventListener('abort', onAbort, { once: true });
+            img.onload = () => { clearTimeout(timer); resolve(); };
+            img.onerror = () => { clearTimeout(timer); reject(new Error('The free photo service is busy or limiting you (about one image per 45 seconds). Wait a minute and try again, or use Vector art.')); };
+            img.src = url;
+        });
+    }
+    async function requestPhoto(prompt, signal) {
+        const [w, h] = pixelSize(state.ratio, 768);
+        const seed = Math.floor(Math.random() * 1e9);
+        const url = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) +
+            `?width=${w}&height=${h}&seed=${seed}&nologo=true`;
+        try {
+            const res = await fetch(url, { signal });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const blob = await res.blob();
+            if (!/^image\//.test(blob.type)) throw new Error('not an image');
+            return { blob, type: blob.type, model: 'Pollinations' };
+        } catch (e) {
+            if (signal && signal.aborted) throw e;
+            // Some browsers block reading the response; show the image straight from the service instead.
+            await loadRemoteImage(url, signal);
+            return { remoteUrl: url, type: 'image/jpeg', model: 'Pollinations' };
+        }
+    }
+
+    // ---------- results grid ----------
+    function cardHtml(rec) {
+        return `<button type="button" class="img-card" data-id="${rec.id}" aria-label="Open image: ${escapeHtml(rec.prompt.slice(0, 80))}">
+            <img src="${escapeHtml(srcFor(rec))}" alt="${escapeHtml(rec.prompt.slice(0, 120))}" loading="lazy">
+            <span class="img-card-cap">${escapeHtml(rec.prompt)}</span></button>`;
+    }
+    function renderGrid() {
+        let html = '';
+        state.pending.forEach((p) => {
+            if (p.error) {
+                html += `<div class="img-card failed" data-pending="${p.id}"><span>${escapeHtml(p.error)}</span><button type="button" class="btn-secondary btn-sm" data-dismiss="${p.id}">Dismiss</button></div>`;
+            } else {
+                html += `<div class="img-card pending" data-pending="${p.id}"><div class="img-spinner"></div><span>${state.mode === 'photo' ? 'Waiting for the free photo service…' : 'Drawing…'}</span></div>`;
+            }
+        });
+        html += state.gallery.map(cardHtml).join('');
+        $('img-grid').innerHTML = html;
+        const total = state.gallery.length;
+        $('img-total').textContent = String(total);
+        $('img-empty').classList.toggle('hidden', total > 0 || state.pending.length > 0);
+        $('img-clear').classList.toggle('hidden', total === 0);
+    }
+
+    // ---------- generate ----------
+    function setBusy(busy) {
+        state.busy = busy;
+        $('img-generate').disabled = busy;
+        $('img-generate-label').textContent = busy ? 'Generating…' : 'Generate';
+        $('img-cancel').classList.toggle('hidden', !busy);
+    }
+    function cancelImageGeneration() { if (state.abort) state.abort.abort(); }
 
     async function generateImages() {
         if (state.busy) return;
         const raw = $('img-prompt').value.trim();
         if (!raw) { showToast('Describe the image you want first.', 'error'); $('img-prompt').focus(); return; }
-        if (!getKey()) {
-            showToast('Add your OpenRouter API key to create images.', 'error');
-            openSettingsTab('api-keys');
-            return;
+
+        const mode = state.mode;
+        let choice = null;
+        if (mode === 'svg') {
+            choice = selectedSvgModel();
+            if (!choice) {
+                showToast('Add a free Groq or OpenRouter key to draw.', 'error');
+                openSettingsTab('api-keys');
+                return;
+            }
+            setPref('svgmodel', choice.value);
         }
-        const model = selectedModel();
-        if (!model) { showToast('That preset is not available right now. Pick another model.', 'error'); return; }
 
         const suffix = currentStyle().suffix;
-        const fullPrompt = suffix ? `${raw}. ${suffix}` : raw;
-        const refs = state.refs.slice();
-        const count = Math.min(Math.max(state.count, 1), MAX_JOBS);
+        const fullPrompt = suffix ? `${raw}. Style: ${suffix}` : raw;
+        const base = state.svgBase;
+        const count = mode === 'photo' ? 1 : Math.min(Math.max(state.count, 1), MAX_JOBS);
         const controller = new AbortController();
         state.abort = controller;
         setBusy(true);
@@ -355,21 +387,21 @@
         let made = 0;
         await Promise.all(jobs.map(async (job) => {
             try {
-                const out = await requestImage(model, fullPrompt, refs, controller.signal);
+                const out = mode === 'photo'
+                    ? await requestPhoto(fullPrompt, controller.signal)
+                    : await requestSvg(choice, fullPrompt, controller.signal);
                 const rec = {
-                    id: uid(), prompt: raw, fullPrompt, model, ratio: state.ratio,
-                    resolution: $('img-res').value, ts: Date.now(), blob: out.blob, type: out.type
+                    id: uid(), prompt: raw, mode, model: out.model, ratio: state.ratio, ts: Date.now(),
+                    type: out.type, blob: out.blob || null, remoteUrl: out.remoteUrl || null,
+                    svg: out.svg || null, edited: !!base
                 };
                 try { await dbPut(rec); } catch (e) { showToast('Could not save this image on the device, but it is shown below.', 'error'); }
                 state.gallery.unshift(rec);
                 state.pending = state.pending.filter((p) => p !== job);
                 made++;
             } catch (e) {
-                if (controller.signal.aborted) {
-                    state.pending = state.pending.filter((p) => p !== job);
-                } else {
-                    job.error = (e && e.message) || 'Image failed.';
-                }
+                if (controller.signal.aborted) state.pending = state.pending.filter((p) => p !== job);
+                else job.error = (e && e.message) || 'Image failed.';
             }
             renderGrid();
         }));
@@ -379,60 +411,16 @@
         if (made) showToast(made === 1 ? 'Image ready.' : `${made} images ready.`, 'success');
     }
 
-    function cancelImageGeneration() {
-        if (state.abort) state.abort.abort();
-    }
-
-    function setBusy(busy) {
-        state.busy = busy;
-        $('img-generate').disabled = busy;
-        $('img-generate-label').textContent = busy ? 'Generating…' : 'Generate';
-        $('img-cancel').classList.toggle('hidden', !busy);
-    }
-
-    // ---------- references ----------
-    async function addReferenceFiles(files) {
-        for (const file of files) {
-            if (state.refs.length >= MAX_REFS) { showToast(`Up to ${MAX_REFS} reference images.`, 'error'); break; }
-            if (!/^image\//.test(file.type)) continue;
-            try { state.refs.push(await prepareReference(file)); } catch (e) { showToast('Could not read that image.', 'error'); }
-        }
-        renderRefs();
-    }
-    function prepareReference(file) {
-        // Keep small images as they are; shrink big ones so requests stay a sane size.
-        if (file.size < 3 * 1024 * 1024 && /^image\/(png|jpeg|webp)$/.test(file.type)) return blobToDataUrl(file);
-        return new Promise((resolve, reject) => {
-            const url = URL.createObjectURL(file);
-            const img = new Image();
-            img.onload = () => {
-                const max = 2048;
-                const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-                const canvas = document.createElement('canvas');
-                canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-                canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-                const ctx = canvas.getContext('2d');
-                ctx.fillStyle = '#fff';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                URL.revokeObjectURL(url);
-                resolve(canvas.toDataURL('image/jpeg', 0.92));
-            };
-            img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode')); };
-            img.src = url;
-        });
-    }
-
     // ---------- viewer ----------
     function viewerRec() { return state.gallery.find((r) => r.id === state.viewerId) || null; }
     function openViewer(id) {
         const rec = state.gallery.find((r) => r.id === id);
         if (!rec) return;
         state.viewerId = id;
-        $('img-viewer-img').src = thumbUrl(rec);
+        $('img-viewer-img').src = srcFor(rec);
         $('img-viewer-prompt').textContent = rec.prompt;
-        const when = new Date(rec.ts).toLocaleString();
-        $('img-viewer-meta').textContent = `${rec.model} · ${rec.ratio}${rec.resolution ? ' · ' + rec.resolution : ''} · ${when}`;
+        $('img-viewer-meta').textContent = `${rec.mode === 'photo' ? 'Photo' : 'Vector art'} · ${rec.model || ''} · ${rec.ratio} · ${new Date(rec.ts).toLocaleString()}`;
+        $('img-viewer-edit').classList.toggle('hidden', !rec.svg);
         $('img-viewer').classList.remove('hidden');
     }
     function closeImageViewer() {
@@ -442,26 +430,26 @@
     function downloadViewerImage() {
         const rec = viewerRec();
         if (!rec) return;
+        if (rec.remoteUrl) { window.open(rec.remoteUrl, '_blank', 'noopener'); return; }
         const slug = rec.prompt.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'image';
         const a = document.createElement('a');
-        a.href = thumbUrl(rec);
+        a.href = srcFor(rec);
         a.download = `yanai-${slug}-${rec.id.slice(-4)}.${extFor(rec.type || rec.blob.type)}`;
         document.body.appendChild(a);
         a.click();
         a.remove();
     }
-    async function viewerUseAsReference() {
+    function viewerUseAsReference() {
         const rec = viewerRec();
-        if (!rec) return;
-        if (/svg/.test(rec.type || '')) { showToast('SVG images cannot be used as references.', 'error'); return; }
-        if (state.refs.length >= MAX_REFS) { showToast(`Up to ${MAX_REFS} reference images.`, 'error'); return; }
-        state.refs.push(await blobToDataUrl(rec.blob));
-        renderRefs();
+        if (!rec || !rec.svg) return;
+        state.svgBase = rec.svg;
+        state.mode = 'svg';
+        state.ratio = rec.ratio || state.ratio;
         closeImageViewer();
         $('img-prompt').value = '';
-        $('img-prompt').placeholder = 'Describe the change, e.g. "make it night time, add neon signs"';
+        renderModes();
         $('img-prompt').focus();
-        showToast('Added as a reference. Describe what to change.', 'success');
+        showToast('Describe what to change, then press Generate.', 'success');
     }
     function viewerReusePrompt() {
         const rec = viewerRec();
@@ -498,20 +486,24 @@
     function initOnce() {
         if (state.ready) return;
         state.ready = true;
-        state.style = pref('style', 'none');
-        if (!STYLES.some((s) => s.id === state.style)) state.style = 'none';
+        const savedMode = pref('mode', 'svg');
+        state.mode = MODES.some((m) => m.id === savedMode) ? savedMode : 'svg';
+        state.style = pref('style_' + state.mode, 'none');
         state.ratio = pref('ratio', '1:1');
         if (!RATIOS.includes(state.ratio)) state.ratio = '1:1';
         state.count = Math.min(Math.max(parseInt(pref('count', '1'), 10) || 1, 1), MAX_JOBS);
-        $('img-res').value = pref('res', '1K');
-        if (!$('img-res').value) $('img-res').value = '1K';
-        renderChips();
-        renderRefs();
-        renderModelSelect();
+        renderModes();
 
+        $('img-mode').addEventListener('click', (e) => {
+            const b = e.target.closest('[data-mode]'); if (!b) return;
+            setPref('style_' + state.mode, state.style);
+            setMode(b.dataset.mode);
+            state.style = pref('style_' + state.mode, 'none');
+            renderChips();
+        });
         $('img-styles').addEventListener('click', (e) => {
             const b = e.target.closest('[data-style]'); if (!b) return;
-            state.style = b.dataset.style; setPref('style', state.style); renderChips();
+            state.style = b.dataset.style; setPref('style_' + state.mode, state.style); renderChips();
         });
         $('img-ratios').addEventListener('click', (e) => {
             const b = e.target.closest('[data-ratio]'); if (!b) return;
@@ -521,23 +513,9 @@
             const b = e.target.closest('[data-count]'); if (!b) return;
             state.count = parseInt(b.dataset.count, 10); setPref('count', state.count); renderChips();
         });
-        $('img-model').addEventListener('change', () => { setPref('model', $('img-model').value); updateModelNote(); });
-        $('img-res').addEventListener('change', () => setPref('res', $('img-res').value));
-        $('img-refs').addEventListener('click', (e) => {
-            if (e.target.closest('#img-ref-add')) { $('img-ref-input').click(); return; }
-            const rm = e.target.closest('[data-ref]');
-            if (rm) { state.refs.splice(parseInt(rm.dataset.ref, 10), 1); renderRefs(); }
-        });
-        $('img-ref-input').addEventListener('change', async (e) => {
-            await addReferenceFiles(Array.from(e.target.files || []));
-            e.target.value = '';
-        });
+        $('img-svg-model').addEventListener('change', () => setPref('svgmodel', $('img-svg-model').value));
         $('img-prompt').addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); generateImages(); }
-        });
-        $('img-prompt').addEventListener('paste', async (e) => {
-            const files = Array.from((e.clipboardData && e.clipboardData.files) || []).filter((f) => /^image\//.test(f.type));
-            if (files.length) { e.preventDefault(); await addReferenceFiles(files); }
         });
         $('img-grid').addEventListener('click', (e) => {
             const dismiss = e.target.closest('[data-dismiss]');
@@ -564,9 +542,9 @@
     function openImageStudio() {
         initOnce();
         $('image-studio').classList.remove('hidden');
+        renderSvgModels();
         updateKeyNote();
         renderGrid();
-        loadModels();
     }
     function closeImageStudio() {
         closeImageViewer();
@@ -574,7 +552,7 @@
     }
 
     Object.assign(window, {
-        openImageStudio, closeImageStudio, generateImages, cancelImageGeneration,
+        openImageStudio, closeImageStudio, generateImages, cancelImageGeneration, clearSvgBase,
         clearImageGallery, closeImageViewer, downloadViewerImage, viewerUseAsReference,
         viewerReusePrompt, viewerCopyPrompt, viewerDelete
     });
