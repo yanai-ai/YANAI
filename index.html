@@ -151,18 +151,18 @@
                             <div class="grid sm:grid-cols-3 gap-3">
                                 <div class="settings-stat">
                                     <p class="settings-stat-label">Provider</p>
-                                    <p id="general-provider" class="settings-stat-value">OpenRouter</p>
+                                    <p id="general-provider" class="settings-stat-value">Groq</p>
                                 </div>
                                 <div class="settings-stat">
                                     <p class="settings-stat-label">Active model</p>
-                                    <p id="general-model" class="settings-stat-value truncate">Nvidia Nemotron 3.5 Super VL</p>
+                                    <p id="general-model" class="settings-stat-value truncate">Qwen 3.8 27B</p>
                                 </div>
                                 <div class="settings-stat">
                                     <p class="settings-stat-label">API key</p>
                                     <p id="general-key-status" class="settings-stat-value">Not saved</p>
                                 </div>
                             </div>
-                            <p class="text-[11px] text-slate-400 leading-relaxed">Switch models from the menu at the bottom of the message box. Each provider keeps its own selected model and its own API key.</p>
+                            <p class="text-[11px] text-slate-400 leading-relaxed">Switch models from the menu at the bottom of the message box.</p>
                         </section>
 
                         <section class="space-y-3">
@@ -246,27 +246,12 @@
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v-2.257a6 6 0 01-7.743-5.743L3 6a1 1 0 011-1h16a1 1 0 011 1z"></path></svg>
                             </div>
                             <div>
-                                <p class="text-xs font-semibold" style="color: var(--text-primary);">One key per provider</p>
-                                <p class="text-[11px] leading-relaxed mt-0.5" style="color: var(--text-secondary);">Keys are saved only in this browser. You can keep both and switch models from the composer.</p>
+                                <p class="text-xs font-semibold" style="color: var(--text-primary);">One Groq key runs everything</p>
+                                <p class="text-[11px] leading-relaxed mt-0.5" style="color: var(--text-secondary);">Your Groq key powers chat (Qwen, GPT-OSS) and the prompt boost in Image Studio. It is saved only in this browser.</p>
                             </div>
                         </div>
 
                         <section class="space-y-4">
-                            <div class="rounded-xl p-4 space-y-2.5 surface-soft">
-                                <div class="flex items-center justify-between gap-3">
-                                    <div class="flex items-center gap-2 min-w-0">
-                                        <span class="badge badge-brand">OR</span>
-                                        <label for="settings-api-key" class="text-sm font-semibold truncate" style="color: var(--text-primary);">OpenRouter API key</label>
-                                    </div>
-                                    <button type="button" onclick="clearProviderKey('openrouter')" class="btn-ghost btn-sm">Remove</button>
-                                </div>
-                                <div class="flex items-center gap-2">
-                                    <input type="password" id="settings-api-key" placeholder="sk-or-..." autocomplete="off" class="field flex-1" oninput="markSettingsDirty()">
-                                    <button type="button" id="test-openrouter" onclick="testProviderConnection('openrouter')" class="btn-secondary btn-sm flex-none">Test</button>
-                                </div>
-                                <p class="text-[10px]">Used when OpenRouter is active. Create one at <a href="https://openrouter.ai/keys" target="_blank" rel="noopener" class="underline font-medium" style="color: var(--brand-color);">openrouter.ai/keys</a>.</p>
-                            </div>
-
                             <div class="rounded-xl p-4 space-y-2.5 surface-soft">
                                 <div class="flex items-center justify-between gap-3">
                                     <div class="flex items-center gap-2 min-w-0">
@@ -311,8 +296,8 @@
                                 </div>
                                 <div class="settings-stat">
                                     <p class="settings-stat-label">Active provider</p>
-                                    <p id="usage-provider" class="settings-stat-value">OpenRouter</p>
-                                    <p id="usage-provider-sub" class="text-[10px] text-slate-400 mt-0.5">2 models available</p>
+                                    <p id="usage-provider" class="settings-stat-value">Groq</p>
+                                    <p id="usage-provider-sub" class="text-[10px] text-slate-400 mt-0.5">3 models available</p>
                                 </div>
                                 <div class="settings-stat">
                                     <p class="settings-stat-label">Quota source</p>
@@ -323,7 +308,7 @@
 
                             <div id="rate-limit-list" class="space-y-3"></div>
                             <p class="text-[10px] text-slate-400 leading-relaxed">
-                                Bars refill automatically: the minute bar 60 seconds after your last request, and the day bar at the provider's reset time. OpenRouter's free-model daily allowance is shared by every free model on the account and is read live from your key. Groq limits are separate for each model and use published free-tier values (30/min, 1,000/day) until response headers are available.
+                                Bars refill automatically: the minute bar 60 seconds after your last request, and the day bar at the provider's reset time. Groq limits are separate for each model and use published free-tier values (30/min, 1,000/day) until response headers are available.
                             </p>
                         </section>
 
@@ -333,7 +318,7 @@
                                 <span class="text-[10px] text-slate-400">Provider-published specs</span>
                             </div>
                             <div id="info-model-list" class="space-y-3"></div>
-                            <p class="text-[10px] text-slate-400 leading-relaxed">Yanai sends up to 8,192 output tokens on OpenRouter and 2,048 on Groq, even when the provider advertises a larger ceiling.</p>
+                            <p class="text-[10px] text-slate-400 leading-relaxed">Yanai sends up to 2,048 output tokens on Groq, even when the provider advertises a larger ceiling.</p>
                         </section>
                     </div>
 
@@ -344,14 +329,14 @@
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
                                 </div>
                                 <div>
-                                    <p class="text-xs font-semibold text-slate-700 dark:text-slate-200">Five models, two providers</p>
-                                    <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5">All models are free. OpenRouter models share one daily pool (20/min, 50/day, 1,000/day after $10 in credits). Groq limits are per model.</p>
+                                    <p class="text-xs font-semibold text-slate-700 dark:text-slate-200">Three models on Groq</p>
+                                    <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5">All models are free. Groq limits are per model.</p>
                                 </div>
                             </div>
                             <div class="flex flex-wrap gap-2 mt-3">
-                                <span class="chip">2 providers</span>
-                                <span class="chip">5 models</span>
-                                <span class="chip">2 free endpoints</span>
+                                <span class="chip">1 provider</span>
+                                <span class="chip">3 models</span>
+                                <span class="chip">Free tier</span>
                                 <span class="chip">Vision + text</span>
                             </div>
                         </div>
@@ -546,17 +531,7 @@
                             <span class="flex-none w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center" style="background: var(--brand-soft); color: var(--brand-color);">2</span>
                             <p class="text-xs font-semibold" style="color: var(--text-primary);">Add API keys</p>
                         </div>
-                        <p class="text-[11px] leading-relaxed" style="color: var(--text-secondary);">Add one or both. Yanai will prompt for the matching key if you switch providers later.</p>
-
-                        <div class="rounded-xl p-3.5 space-y-2 surface-soft">
-                            <div class="flex items-center justify-between gap-2">
-                                <label for="onboard-key-openrouter" class="text-[11px] font-semibold flex items-center gap-2" style="color: var(--text-primary);">
-                                    <span class="badge badge-brand">OR</span> OpenRouter
-                                </label>
-                                <a href="https://openrouter.ai/keys" target="_blank" rel="noopener" class="text-[10px] underline" style="color: var(--brand-color);">Get a key</a>
-                            </div>
-                            <input id="onboard-key-openrouter" type="password" placeholder="sk-or-..." autocomplete="off" class="field">
-                        </div>
+                        <p class="text-[11px] leading-relaxed" style="color: var(--text-secondary);">One free Groq key runs chat and the Image Studio prompt boost.</p>
 
                         <div class="rounded-xl p-3.5 space-y-2 surface-soft">
                             <div class="flex items-center justify-between gap-2">
@@ -586,8 +561,8 @@
                     <button type="button" id="mobile-menu-btn" onclick="openSidebar()" class="btn-icon btn-sm flex-none" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
                     </button>
-                    <span id="current-provider-display" class="chip flex-shrink-0 text-[10px] font-bold uppercase tracking-wider">OpenRouter</span>
-                    <span id="current-model-display" class="text-[11px] font-medium uppercase tracking-wider truncate" style="color: var(--text-muted);">Nvidia Nemotron 3.5 Super VL</span>
+                    <span id="current-provider-display" class="chip flex-shrink-0 text-[10px] font-bold uppercase tracking-wider">Groq</span>
+                    <span id="current-model-display" class="text-[11px] font-medium uppercase tracking-wider truncate" style="color: var(--text-muted);">Qwen 3.8 27B</span>
                 </div>
                 <div class="flex items-center gap-2 flex-shrink-0">
                     <button type="button" id="header-key-status" class="key-status-chip" data-state="missing" onclick="openSettingsTab('api-keys')" title="Manage provider API keys" aria-label="API key status">
@@ -701,32 +676,19 @@
                 </header>
                 <div class="img-body">
                     <aside class="img-controls">
-                        <div id="img-mode" class="img-seg img-mode-seg" role="group" aria-label="Image mode"></div>
-                        <p id="img-mode-note" class="img-note"></p>
-
                         <label class="img-label" for="img-prompt">Describe your image</label>
-                        <textarea id="img-prompt" class="field img-prompt" rows="5" maxlength="2000" placeholder="A sleek elephant head logo, glowing blue gradient, minimal and futuristic"></textarea>
-                        <div id="img-svg-base" class="hidden img-note img-base">
-                            <span>Editing your previous artwork. Describe the change.</span>
-                            <button type="button" class="btn-ghost btn-sm" onclick="clearSvgBase()">Start fresh</button>
-                        </div>
+                        <textarea id="img-prompt" class="field img-prompt" rows="5" maxlength="2000" placeholder="A golden retriever puppy in a sunny meadow, shallow depth of field"></textarea>
 
                         <p class="img-label">Style</p>
                         <div id="img-styles" class="img-chips"></div>
 
-                        <div data-modes="svg">
-                            <label class="img-label" for="img-svg-model">Drawing model</label>
-                            <select id="img-svg-model" class="field"></select>
-                            <p id="img-svg-model-note" class="img-note"></p>
-                        </div>
-
                         <p class="img-label">Aspect ratio</p>
                         <div id="img-ratios" class="img-chips"></div>
 
-                        <div data-modes="svg">
-                            <p class="img-label">Images</p>
-                            <div id="img-count" class="img-seg" role="group" aria-label="Number of images"></div>
-                        </div>
+                        <p class="img-label">Prompt boost</p>
+                        <div id="img-boost" class="img-seg" role="group" aria-label="Improve the prompt with GPT-OSS"></div>
+                        <p id="img-boost-note" class="img-note"></p>
+                        <p id="img-mode-note" class="img-note"></p>
 
                         <div class="img-actions">
                             <button type="button" id="img-generate" class="btn-primary img-generate" onclick="generateImages()">
@@ -745,7 +707,7 @@
                         <div id="img-empty" class="img-empty">
                             <img src="logo.svg" alt="" width="64" height="64" draggable="false">
                             <p class="text-sm font-semibold" style="color: var(--text-primary);">Nothing here yet</p>
-                            <p class="text-xs" style="color: var(--text-muted); max-width: 22rem;">Describe an image on the left and press Generate. It is free: it uses the keys you already added. Images are saved on this device, so they are here next time you open the app.</p>
+                            <p class="text-xs" style="color: var(--text-muted); max-width: 22rem;">Describe an image on the left and press Generate. It is free. Add a Groq key and GPT-OSS sharpens your prompt first. Images are saved on this device, so they are here next time you open the app.</p>
                         </div>
                         <div id="img-grid" class="img-grid"></div>
                     </div>
@@ -766,7 +728,6 @@
                         <p id="img-viewer-meta" class="img-note"></p>
                         <div class="img-viewer-actions">
                             <button type="button" class="btn-primary" onclick="downloadViewerImage()">Download</button>
-                            <button type="button" id="img-viewer-edit" class="btn-secondary" onclick="viewerUseAsReference()">Edit this artwork</button>
                             <button type="button" class="btn-secondary" onclick="viewerReusePrompt()">Reuse prompt</button>
                             <button type="button" class="btn-secondary" onclick="viewerCopyPrompt()">Copy prompt</button>
                             <button type="button" class="btn-danger" onclick="viewerDelete()">Delete</button>
