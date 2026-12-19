@@ -4,12 +4,14 @@ Web app (chat, image studio): https://yanai-ai.github.io/YANAI/
 ## Desktop app: Yanai Code
 The desktop app is **Yanai Code**, an AI coding agent in the style of Claude Code. Open a project folder and describe what you want; it plans, writes the files, runs commands and shows the result in a live preview on the right.
 
-- Builds apps, games and websites, and previews them instantly (console errors are fed back so it can fix them)
+- Builds apps, games and websites, and previews them instantly (console errors, failed CDN files and syntax errors are fed back so it can fix them)
+- Generates real images (photos, illustrations, game art) for the pages it builds, free and without a key
 - Runs shell commands and dev servers (`npm run dev` and friends open in the preview automatically)
 - Makes real PowerPoint decks (`.pptx`), renders HTML animations to MP4/WebM video, and exports PDFs
 - Preview, Files and Terminal tabs; sessions saved per project; rewind any message to undo its file changes
 - Permission modes: ask before edits, ask before commands (default), or full auto
-- Models: the same 5 models as the website (GPT-OSS 120B, GPT-OSS 20B and Qwen 3.8 27B on Groq; Nemotron 3.5 Super VL and Lightning on OpenRouter), using your free key shared with the website
+- Models: **Auto** (recommended) picks the best free model you have a key for and switches when one hits its limit. Choices: Nemotron 3.5 Super VL, Nemotron 3 Ultra and Nemotron 3.5 Lightning on OpenRouter; GPT-OSS 120B, GPT-OSS 20B and Qwen 3.8 27B on Groq. Keys are shared with the website.
+- Free limits: about 100 requests a day per Groq model, and 50 a day across OpenRouter's free models (1,000 a day after a one-time $10 OpenRouter credit). A single coding task can use 10 to 40 requests.
 
 Download the latest version (rebuilt automatically on every push to `main`):
 

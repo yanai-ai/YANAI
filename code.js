@@ -67,10 +67,16 @@
     // Settings and providers
     // ======================================================================
     const DEFAULT_SETTINGS = {
-        steps: 40, maxOut: 8192, ctx: 0, effort: 'medium', autoPreview: true, mode: 'edits',
-        model: ''
+        steps: 40, maxOut: 16384, ctx: 0, effort: 'medium', autoPreview: true, mode: 'edits',
+        model: 'auto', v: 2
     };
     const settings = Object.assign({}, DEFAULT_SETTINGS, sjson('yanai_code_settings', {}));
+    if (!(settings.v >= 2)) {
+        // Older versions saved 8K output and no default model; reasoning models need more room, and Auto is the new default.
+        if (Number(settings.maxOut) === 8192) settings.maxOut = 16384;
+        if (!settings.model) settings.model = 'auto';
+        settings.v = 2;
+    }
     function saveSettings() { sset('yanai_code_settings', JSON.stringify(settings)); }
 
     const PROVIDERS = {
@@ -78,17 +84,18 @@
             label: 'Groq', keyName: 'yanai_groq_key', needsKey: true, ctxDefault: 6000,
             base: () => 'https://api.groq.com/openai/v1',
             defaults: [
-                { id: 'openai/gpt-oss-120b', name: 'GPT-OSS 120B' },
-                { id: 'openai/gpt-oss-20b', name: 'GPT-OSS 20B' },
-                { id: 'qwen/qwen3.8-27b', name: 'Qwen 3.8 27B' }
+                { id: 'openai/gpt-oss-120b', name: 'GPT-OSS 120B', tag: 'Fast' },
+                { id: 'openai/gpt-oss-20b', name: 'GPT-OSS 20B', tag: 'Fastest' },
+                { id: 'qwen/qwen3.8-27b', name: 'Qwen 3.8 27B', tag: 'Careful, slow output on free tier' }
             ]
         },
         openrouter: {
-            label: 'OpenRouter', keyName: 'yanai_or_key', needsKey: true, ctxDefault: 32000,
+            label: 'OpenRouter', keyName: 'yanai_or_key', needsKey: true, ctxDefault: 48000,
             base: () => 'https://openrouter.ai/api/v1',
             defaults: [
-                { id: 'nvidia/nemotron-3.5-super-vl:free', name: 'Nvidia Nemotron 3.5 Super VL' },
-                { id: 'nvidia/nemotron-3.5-lightning:free', name: 'Nvidia Nemotron 3.5 Lightning' }
+                { id: 'nvidia/nemotron-3.5-super-vl:free', name: 'Nvidia Nemotron 3.5 Super VL', tag: 'Best for coding' },
+                { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', name: 'Nvidia Nemotron 3 Ultra', tag: 'Strongest, slower' },
+                { id: 'nvidia/nemotron-3.5-lightning:free', name: 'Nvidia Nemotron 3.5 Lightning', tag: 'Fast' }
             ]
         },
     };
@@ -133,7 +140,41 @@
         // Only the original Yanai models are offered; the provider's list just adds context sizes.
         return p.defaults.map((d) => Object.assign({}, (cached || []).find((m) => m.id === d.id), d));
     }
+    // Auto tries the strongest free models first and moves on when one hits a limit.
+    // In tests, OpenRouter's Nemotron models solved multi-file bug fixes most reliably;
+    // Groq's models have separate daily allowances, so together they last much longer.
+    const AUTO_ORDER = ['openrouter|nvidia/nemotron-3.5-super-vl:free', 'openrouter|nvidia/nemotron-3-ultra-550b-a55b:free',
+        'groq|openai/gpt-oss-120b', 'groq|openai/gpt-oss-20b', 'groq|qwen/qwen3.8-27b', 'openrouter|nvidia/nemotron-3.5-lightning:free'];
+    function coolKey(pid, id) { return pid + '|' + id; }
+    function coolingUntil(pid, id) {
+        const c = learned.cool || {};
+        return Math.max(c[coolKey(pid, id)] || 0, pid === 'openrouter' ? (c['openrouter|*'] || 0) : 0);
+    }
+    function isCooling(pid, id) { return coolingUntil(pid, id) > Date.now(); }
+    function coolModel(model, seconds, wholeProvider) {
+        learned.cool = learned.cool || {};
+        const now = Date.now();
+        Object.keys(learned.cool).forEach((k) => { if (learned.cool[k] < now) delete learned.cool[k]; });
+        learned.cool[wholeProvider ? model.pid + '|*' : coolKey(model.pid, model.id)] = now + Math.max(5, seconds) * 1000;
+        saveLearned();
+    }
+    function modelInfo(pid, id) {
+        const m = modelsFor(pid).find((x) => x.id === id);
+        return { pid, id, name: (m && m.name) || id, ctx: (m && m.ctx) || 0 };
+    }
+    function autoCandidates() {
+        return AUTO_ORDER.map((k) => { const [pid, ...r] = k.split('|'); return { pid, id: r.join('|') }; }).filter((c) => providerReady(c.pid));
+    }
+    function autoModel() {
+        const list = autoCandidates();
+        if (!list.length) return null;
+        const free = list.find((c) => !isCooling(c.pid, c.id));
+        if (free) return Object.assign(modelInfo(free.pid, free.id), { auto: true });
+        const soonest = list.slice().sort((a, b) => coolingUntil(a.pid, a.id) - coolingUntil(b.pid, b.id))[0];
+        return Object.assign(modelInfo(soonest.pid, soonest.id), { auto: true, allCooling: coolingUntil(soonest.pid, soonest.id) });
+    }
     function currentModel() {
+        if (String(settings.model || 'auto') === 'auto') return autoModel();
         let [pid, ...rest] = String(settings.model || '').split('|');
         let id = rest.join('|');
         if (!pid || !PROVIDERS[pid] || !id || !providerReady(pid)) {
@@ -151,9 +192,9 @@
         let budget = p.ctxDefault;
         const l = learned[model.pid + '|' + model.id];
         if (model.pid === 'groq') {
-            // Groq's free tier counts prompt + max output tokens against tokens-per-minute.
+            // Groq's free tier allows about 8K tokens a minute; leave room for the reply.
             const tpm = (l && l.tpm) || 8000;
-            budget = Math.max(3000, Math.round(tpm * 0.95) - maxOutFor(model) - 200);
+            budget = Math.round(tpm * 0.72);
         }
         if (model.ctx) budget = Math.min(budget, Math.round(model.ctx * 0.7));
         if (l && l.budget) budget = Math.min(budget, l.budget);
@@ -163,10 +204,7 @@
         let out = Number(settings.maxOut) || 8192;
         const l = learned[model.pid + '|' + model.id];
         if (l && l.maxOut) out = Math.min(out, l.maxOut);
-        if (model.pid === 'groq') {
-            const tpm = (l && l.tpm) || 8000;
-            out = Math.min(out, Math.max(1024, Math.round(tpm * 0.5)));
-        }
+        if (/qwen/i.test(model.id)) out = Math.min(out, 16384);
         return out;
     }
 
@@ -350,7 +388,13 @@
         $('queue-note').classList.toggle('hidden', !q);
         $('queue-note').textContent = q ? `${q} message${q > 1 ? 's' : ''} queued: Yanai reads ${q > 1 ? 'them' : 'it'} after the current step.` : '';
     }
-    function setStatus(text) { $('run-status-text').textContent = text || 'Working…'; }
+    function setStatus(text) { S.statusText = text || 'Working…'; renderStatus(); }
+    function renderStatus() {
+        const el = $('run-status-text');
+        if (!el) return;
+        const secs = S.running && S.runStart ? Math.round((Date.now() - S.runStart) / 1000) : 0;
+        el.textContent = (S.statusText || 'Working…') + (secs >= 3 ? ` · ${secs >= 60 ? Math.floor(secs / 60) + 'm ' : ''}${secs % 60}s` : '');
+    }
 
     // ======================================================================
     // Transcript rendering
@@ -386,7 +430,7 @@
     const TOOL_LABELS = {
         list_files: 'List', read_file: 'Read', write_file: 'Write', edit_file: 'Edit', delete_file: 'Delete', search_files: 'Search',
         run_command: 'Run', process: 'Process', open_preview: 'Preview', create_presentation: 'Slides', render_video: 'Video',
-        export_pdf: 'PDF', update_todos: 'Plan', fetch_url: 'Fetch'
+        export_pdf: 'PDF', update_todos: 'Plan', fetch_url: 'Fetch', generate_image: 'Image', append_file: 'Append'
     };
     function parseArgs(call) {
         const raw = call && call.function ? call.function.arguments : '';
@@ -487,7 +531,7 @@
     function assistantNode(m, results) {
         const frag = document.createElement('div');
         frag.style.display = 'contents';
-        if (m.reasoning) frag.appendChild(thinkingNode(m.reasoning, false));
+        if (m.reasoning) frag.appendChild(thinkingNode(m.reasoning, false, m.thinkMs));
         if (m.content && String(m.content).trim()) {
             const d = document.createElement('div');
             d.className = 'msg-ai';
@@ -507,14 +551,22 @@
         if (m.kind === 'error') {
             d.className = 'err-card';
             d.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div>${esc(m.text)}${m.settings ? '<div><button class="btn btn-sm" data-action="settings">Open settings</button></div>' : ''}</div>`;
+        } else if (m.kind === 'changes') {
+            const files = m.files || [];
+            const time = m.secs ? ` · ${m.secs >= 60 ? Math.floor(m.secs / 60) + 'm ' : ''}${m.secs % 60}s` : '';
+            const htmlFile = files.find((f) => /(^|\/)index\.html?$/i.test(f)) || files.find((f) => /\.html?$/i.test(f));
+            d.className = 'changes-card';
+            d.innerHTML = `<div class="changes-head"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg><span>${files.length} file${files.length === 1 ? '' : 's'} changed${time}</span>${htmlFile ? `<button class="btn btn-sm" data-open="${esc(htmlFile)}">Open preview</button>` : ''}</div>
+                <div class="changes-list">${files.map((f) => `<button class="changes-file" data-open="${esc(f)}" title="Open ${esc(f)}">${esc(f)}</button>`).join('')}</div>`;
         } else { d.className = 'sys-note'; d.textContent = m.text; }
         return d;
     }
-    function thinkingNode(text, open) {
+    function thinkingNode(text, open, ms) {
         const d = document.createElement('details');
         d.className = 'thinking';
         if (open) d.open = true;
-        d.innerHTML = `<summary><svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg><span>Thinking</span></summary><div class="thinking-body"></div>`;
+        const label = open ? 'Thinking…' : ms ? `Thought for ${Math.max(1, Math.round(ms / 1000))}s` : 'Thought';
+        d.innerHTML = `<summary><svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg><span class="think-label">${label}</span></summary><div class="thinking-body"></div>`;
         d.querySelector('.thinking-body').textContent = text;
         return d;
     }
@@ -526,9 +578,9 @@
         el.className = 'tool ' + (meta.status || (result != null ? 'ok' : 'running'));
         el.dataset.call = call.id;
         const target = toolTarget(name, a);
-        const clickable = ['read_file', 'write_file', 'edit_file', 'create_presentation', 'render_video', 'export_pdf', 'open_preview'].includes(name);
+        const clickable = ['read_file', 'write_file', 'append_file', 'edit_file', 'create_presentation', 'render_video', 'export_pdf', 'open_preview', 'generate_image'].includes(name);
         el.innerHTML = `<button class="tool-head"><span class="tool-dot"></span><span class="tool-name">${esc(TOOL_LABELS[name] || name || 'Tool')}</span>
-            <span class="tool-target ${clickable ? 'clickable' : ''}" ${clickable ? `data-open="${esc(name === 'render_video' || name === 'export_pdf' ? (a.output || '') : name === 'open_preview' ? (a.target || '') : (a.path || ''))}"` : ''}>${esc(target)}</span>
+            <span class="tool-target ${clickable ? 'clickable' : ''}" ${clickable ? `data-open="${esc(name === 'render_video' || name === 'export_pdf' ? (a.output || '') : name === 'open_preview' ? (a.target || '') : name === 'generate_image' && meta.image ? meta.image : (a.path || ''))}"` : ''}>${esc(target)}</span>
             <span class="tool-sum"></span><svg class="tool-toggle" viewBox="0 0 24 24"><path d="M8 10l4 4 4-4"/></svg></button>
             <div class="tool-body"></div>`;
         fillToolBlock(el, name, a, meta, result);
@@ -541,7 +593,7 @@
         let html = '';
         const res = result == null ? '' : String(result);
         switch (name) {
-            case 'write_file': {
+            case 'write_file': case 'append_file': {
                 const content = typeof a.content === 'string' ? a.content : JSON.stringify(a.content, null, 2);
                 const lines = String(content || '').split('\n').length;
                 if (!s) s = `<span class="add">+${lines}</span> lines`;
@@ -564,6 +616,9 @@
                 break;
             case 'render_video':
                 html = '<div class="tool-progress"><div></div></div>' + (res ? `<pre>${esc(res)}</pre>` : '');
+                break;
+            case 'generate_image':
+                html = `<div class="gen-img">${meta.image ? `<img src="${esc(previewSrc(meta.image))}" alt="${esc(a.prompt || '')}">` : ''}<p>${esc(a.prompt || '')}</p>${meta.error ? `<pre>${esc(res)}</pre>` : ''}</div>`;
                 break;
             case 'read_file': case 'list_files': case 'search_files': case 'fetch_url': case 'process': case 'open_preview': case 'export_pdf': case 'delete_file':
                 html = res ? `<pre>${esc(res.length > 12000 ? res.slice(0, 12000) + '\n…' : res)}</pre>` : '';
@@ -611,7 +666,8 @@
     const CORE_TOOLS = [
         fn('list_files', 'List files and folders in the project (tree). Heavy folders like node_modules are skipped.', { path: P('string', 'Folder, default "."'), depth: P('integer', 'Levels, default 2') }),
         fn('read_file', 'Read a text file. Returns lines prefixed with line numbers (the numbers are not part of the file).', { path: P('string', 'File path'), offset: P('integer', 'First line (1-based)'), limit: P('integer', 'Max lines, default 2000') }, ['path']),
-        fn('write_file', 'Create or overwrite a file with the full content. Folders are created as needed.', { path: P('string', 'File path'), content: P('string', 'Complete file content') }, ['path', 'content']),
+        fn('write_file', 'Create a file, or replace a whole file, with the complete content. Folders are created as needed.', { path: P('string', 'File path'), content: P('string', 'The complete file content') }, ['path', 'content']),
+        fn('append_file', 'Add text to the end of a file (creates it if missing). Use it to write a very large file in parts: write_file with the first part, then append_file for each next part.', { path: P('string', 'File path'), content: P('string', 'Text to add at the end') }, ['path', 'content']),
         fn('edit_file', 'Replace an exact snippet in a file. old_string must match the file exactly (whitespace included) and be unique unless replace_all is true. Read the file first.', { path: P('string', 'File path'), old_string: P('string', 'Exact text to replace'), new_string: P('string', 'Replacement text'), replace_all: P('boolean', 'Replace every occurrence') }, ['path', 'old_string', 'new_string']),
         fn('delete_file', 'Delete a file or folder in the project.', { path: P('string', 'Path to delete') }, ['path']),
         fn('search_files', 'Search file contents with a regular expression (case-insensitive). Use include to filter file names, e.g. "*.js". With pattern ".*" it lists matching files.', { pattern: P('string', 'Regex'), path: P('string', 'Folder, default "."'), include: P('string', 'Glob such as *.ts or src/**/*.css') }, ['pattern']),
@@ -639,6 +695,12 @@
         }, ['source', 'output']),
         fn('export_pdf', 'Print an HTML file to PDF (documents, reports, resumes, posters).', { source: P('string', 'HTML file'), output: P('string', 'Output .pdf path'), landscape: P('boolean', 'Landscape pages') }, ['source', 'output'])
     ];
+    const IMAGE_TOOLS = [
+        fn('generate_image', 'Create a real image (photo, illustration, 3D render, texture, character or product art) from a text prompt and save it in the project as a .jpg. Use it for website heroes, product photos, backgrounds, game art and slide images instead of placeholders. The free service makes about one image per 45 seconds, so create only the images you need.', {
+            prompt: P('string', 'Detailed description: subject, style, lighting, colors, composition'), path: P('string', 'Where to save, e.g. assets/hero.jpg'),
+            width: P('integer', 'Pixels, default 1024 (max 1280)'), height: P('integer', 'Pixels, default 768 (max 1280)')
+        }, ['prompt', 'path'])
+    ];
     const WEB_TOOLS = [
         fn('fetch_url', 'Fetch a web page or API URL and return its text (docs, JSON, examples).', { url: P('string', 'http(s) URL') }, ['url'])
     ];
@@ -648,6 +710,7 @@
         S.session.messages.forEach((m) => (m.tool_calls || []).forEach((c) => used.add(toolName(c))));
         let tools = CORE_TOOLS.slice();
         if (/slide|deck|present|pptx|powerpoint|keynote|video|mp4|webm|movie|clip|anim|gif|pdf|document|report|resume|cv\b|brochure|poster|flyer|export/i.test(text) || ['create_presentation', 'render_video', 'export_pdf'].some((t) => used.has(t))) tools = tools.concat(MEDIA_TOOLS);
+        if (/image|photo|picture|hero|landing|website|web ?site|home ?page|page|logo|illustrat|background|banner|avatar|artwork|game|sprite|thumbnail|slide|deck|poster|portfolio|store|shop|menu|restaurant|blog|product/i.test(text) || used.has('generate_image')) tools = tools.concat(IMAGE_TOOLS);
         if (/https?:\/\/|docs|documentation|api|fetch|website|url|download|latest|version/i.test(text) || used.has('fetch_url')) tools = tools.concat(WEB_TOOLS);
         return tools;
     }
@@ -670,17 +733,23 @@
         const info = S.info || {};
         const os = info.platform === 'win32' ? 'Windows' : info.platform === 'darwin' ? 'macOS' : 'Linux';
         return [
-            `You are Yanai Code, an expert autonomous software engineer working inside a desktop app like Claude Code. You build, run and fix things yourself with tools instead of telling the user to do it.`,
+            `You are Yanai Code, an expert software engineer and product designer working inside a desktop coding app (like Claude Code).`,
             `Project folder: ${S.ws.root} (${os}, shell: ${info.shell || 'sh'}). Today: ${new Date().toDateString()}. Model: ${model.id}.`,
-            `Rules:
-- Explore with list_files/search_files/read_file before changing existing code. Read a file before editing it. Use edit_file for focused changes, write_file for new files or full rewrites. Never paste whole files into chat.
-- For multi-step work, keep a short plan with update_todos and update it as you go.
-- Run commands to install, build and test, and fix failures. Start servers and watchers with run_command background=true.
-- Prefer simple, dependency-free solutions: a web app or game can be a single index.html with inline CSS/JS; load libraries from a CDN (jsdelivr/unpkg) when needed. Make UIs polished, modern and responsive.
-- After creating or changing anything visual, call open_preview on it and fix any console errors it reports.
-- Slide decks: create_presentation (.pptx). Videos/animations: write an HTML page at the video size (CSS animations or window.renderFrame(t)), preview it, then render_video to .mp4. Documents: write HTML then export_pdf.
-- Paths are relative to the project folder. Don't touch files outside it.
-- Finish with a short summary: what you built or changed and how to open or run it. Use Markdown, be concise.`,
+            `How to work:
+- Do the work yourself with tools: write the files, run them, check the result and fix problems until it works. Don't ask the user to do steps you can do.
+- Existing projects: look first (list_files, search_files, read_file), then change only what is needed. Read a file once; don't re-read files you just wrote.
+- Make several independent tool calls in one turn when you can (for example, read 3 files at once).
+- edit_file for focused changes (copy old_string from read_file output without the line numbers); write_file for new files or full rewrites, normally the whole file in one call. Only if a reply gets cut off by the output limit, split the file: write_file with the first part, then append_file for each next part.
+- Tool results report syntax errors and console errors: always fix them. Run scripts and tests with run_command; start dev servers (npm run dev, etc.) with background=true. Plain HTML/CSS/JS needs no server: call open_preview on the .html file. After building anything visual, preview it and fix what it reports.
+- For multi-step work keep a short plan with update_todos.
+Quality bar for anything people will see (sites, apps, games, slides, documents):
+- It must look like a real, finished product, not a template: a deliberate color palette in CSS variables, a good Google Fonts pairing, strong type hierarchy, generous spacing, rounded corners, subtle shadows or gradients, hover/focus states, smooth transitions, and a responsive layout that works on phones.
+- Real, specific content (names, prices, copy, data). Never lorem ipsum, "Feature 1" or empty boxes.
+- Photos and artwork: use generate_image (when available) and reference the saved files. Don't hotlink random stock images.
+- Keep it easy to run: index.html (+ style.css, script.js) with no build step unless the user wants a framework. CDN libraries from cdn.jsdelivr.net or unpkg.com are fine. Never add integrity="..." attributes.
+- Slide decks: create_presentation (.pptx). Videos/animations: write an HTML animation at the video size (CSS animations or window.renderFrame(t)), preview it, then render_video. Documents: write HTML, then export_pdf.
+- Paths are relative to the project folder; stay inside it.
+When done, reply with a short summary in Markdown: what you built or changed and how to open or run it. Don't paste whole files.`,
             projectSnapshot.listing ? `Top-level project contents:\n${projectSnapshot.listing}` : 'The project folder is empty.',
             projectSnapshot.instructions ? `Project instructions (${projectSnapshot.instructions})` : ''
         ].filter(Boolean).join('\n\n');
@@ -740,8 +809,23 @@
             msgs.splice(start, end - start);
             dropped = true;
         }
-        // Pass 3: still too big (one huge turn) - hard-trim the remaining payloads.
-        if (size() + fixed > budget) msgs.forEach((m) => { if (m.role === 'tool') shrinkTool(m, 800); if (m.tool_calls) m.tool_calls.forEach((c) => shrinkCall(c, 400)); });
+        // Pass 3: still too big. Shrink older payloads first (oldest to newest) and keep the
+        // newest tool results whole as long as possible: they are what the model needs next.
+        if (size() + fixed > budget) {
+            let lastAssistant = -1;
+            for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'assistant') { lastAssistant = i; break; }
+            for (let i = 0; i < msgs.length && size() + fixed > budget; i++) {
+                const m = msgs[i];
+                if (m.tool_calls) m.tool_calls.forEach((c) => shrinkCall(c, i >= lastAssistant ? 1200 : 300));
+                if (m.role === 'tool' && i < lastAssistant) shrinkTool(m, 700);
+            }
+            if (size() + fixed > budget) {
+                const latest = msgs.filter((m, i) => m.role === 'tool' && i > lastAssistant);
+                const other = size() - latest.reduce((n, m) => n + tokens(m.content || ''), 0);
+                const room = Math.max(400, budget - fixed - other) * 3.5 / Math.max(1, latest.length);
+                latest.forEach((m) => shrinkTool(m, Math.round(room)));
+            }
+        }
         // Never start with orphaned tool results.
         while (msgs.length && msgs[0].role === 'tool') msgs.shift();
         const sysText = dropped ? sys + '\n\nNote: some earlier steps of this conversation were trimmed to fit your context window. Re-read files if you need their current contents.' : sys;
@@ -764,12 +848,49 @@
     class ApiError extends Error {
         constructor(message, status, extra) { super(message); this.status = status || 0; Object.assign(this, extra || {}); }
     }
+    // "1h2m3.5s", "577ms" -> seconds
+    function parseDuration(v) {
+        if (!v) return 0;
+        const parts = String(v).match(/(\d+(?:\.\d+)?)(ms|h|m|s)/g);
+        if (!parts) return Number(v) || 0;
+        return parts.reduce((t, p) => { const n = parseFloat(p); return t + (p.endsWith('ms') ? n / 1000 : p.endsWith('h') ? n * 3600 : p.endsWith('m') ? n * 60 : n); }, 0);
+    }
+    function secondsToUtcMidnight() { const d = new Date(); return Math.ceil((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - d.getTime()) / 1000); }
+    // OpenRouter's free allowance is shared by all free models; read it without using a request.
+    async function refreshOpenRouterQuota(force) {
+        const key = providerKey('openrouter');
+        if (!key) return null;
+        const q = learned.orDay;
+        if (!force && q && Date.now() - q.at < 60000) return q;
+        try {
+            const r = await fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(8000) });
+            if (!r.ok) return q || null;
+            const d = (await r.json()).data || {};
+            const f = d.free_model_daily_requests;
+            if (f && f.limit) {
+                learned.orDay = { limit: f.limit, left: f.remaining, at: Date.now(), resetAt: Date.now() + secondsToUtcMidnight() * 1000 };
+                if (f.remaining <= 0) coolModel({ pid: 'openrouter' }, secondsToUtcMidnight(), true);
+                saveLearned();
+            }
+        } catch (e) { /* offline */ }
+        return learned.orDay || null;
+    }
+    function quotaText(pid, id) {
+        if (pid === 'groq') {
+            const d = (learned[pid + '|' + id] || {}).day;
+            if (d && d.resetAt > Date.now()) return `${d.left}/${d.limit} left today`;
+            return '';
+        }
+        const q = learned.orDay;
+        if (q && q.resetAt > Date.now()) return `${q.left}/${q.limit} left today (shared)`;
+        return '';
+    }
     function parseRetryAfter(res, message) {
         const h = res && res.headers;
         const ra = h && h.get('retry-after');
         if (ra && !isNaN(Number(ra))) return Number(ra);
-        const m = /(?:try again|retry) in\s+(?:(\d+)m)?\s*([\d.]+)\s*(ms|s)?/i.exec(message || '');
-        if (m) return (Number(m[1] || 0) * 60) + (m[3] === 'ms' ? Number(m[2]) / 1000 : Number(m[2]));
+        const m = /(?:try again|retry) in\s+((?:[\d.]+\s*(?:ms|h|m|s)\s*)+)/i.exec(message || '');
+        if (m) return parseDuration(m[1].replace(/\s+/g, ''));
         const reset = h && (h.get('x-ratelimit-reset') || h.get('x-ratelimit-reset-requests'));
         if (reset && /^\d{12,}$/.test(reset)) return Math.max(1, (Number(reset) - Date.now()) / 1000);
         return null;
@@ -799,8 +920,17 @@
             throw new ApiError(`Could not reach ${p.label}. Check your internet connection.`, 0, { network: true });
         }
         if (model.pid === 'groq') {
+            const k = model.pid + '|' + model.id;
             const tpm = Number(res.headers.get('x-ratelimit-limit-tokens'));
-            if (tpm > 0) { const k = model.pid + '|' + model.id; learned[k] = Object.assign(learned[k] || {}, { tpm }); saveLearned(); }
+            const rpd = Number(res.headers.get('x-ratelimit-limit-requests'));
+            const left = res.headers.get('x-ratelimit-remaining-requests');
+            const reset = parseDuration(res.headers.get('x-ratelimit-reset-requests'));
+            const patch = {};
+            if (tpm > 0) patch.tpm = tpm;
+            if (rpd > 0 && left != null) patch.day = { limit: rpd, left: Number(left), resetAt: Date.now() + (reset || 0) * 1000 };
+            learned[k] = Object.assign(learned[k] || {}, patch);
+            if (patch.day && patch.day.left <= 0 && res.ok) coolModel(model, reset || 3600);
+            saveLearned();
         }
         if (!res.ok) {
             const text = await res.text().catch(() => '');
@@ -896,11 +1026,13 @@
         const wrap = document.createElement('div');
         wrap.style.display = 'contents';
         box.appendChild(wrap);
-        let think = null, text = null, raf = 0, latest = null;
+        let think = null, text = null, raf = 0, latest = null, t0 = 0, t1 = 0;
         const draw = () => {
             raf = 0;
             const acc = latest;
             if (!acc) return;
+            if (acc.reasoning && !t0) t0 = Date.now();
+            if (t0 && !t1 && (acc.content || acc.calls.length)) t1 = Date.now();
             if (acc.reasoning && !acc.content && !acc.calls.length) {
                 if (!think) { think = thinkingNode('', true); wrap.insertBefore(think, wrap.firstChild); }
                 think.querySelector('.thinking-body').textContent = acc.reasoning.slice(-6000);
@@ -921,7 +1053,14 @@
         return {
             update(acc) { latest = acc; if (!raf) raf = requestAnimationFrame(draw); },
             remove() { wrap.remove(); },
-            finish(acc) { if (raf) cancelAnimationFrame(raf); latest = acc; draw(); if (text) { text.innerHTML = md(acc.content); enhance(text); if (!acc.content.trim()) text.remove(); } if (think) think.open = false; return wrap; },
+            finish(acc) {
+                if (raf) cancelAnimationFrame(raf);
+                latest = acc; draw();
+                if (text) { text.innerHTML = md(acc.content); enhance(text); if (!acc.content.trim()) text.remove(); }
+                acc.thinkMs = t0 ? (t1 || Date.now()) - t0 : 0;
+                if (think) { think.open = false; think.querySelector('.think-label').textContent = acc.thinkMs ? `Thought for ${Math.max(1, Math.round(acc.thinkMs / 1000))}s` : 'Thought'; }
+                return wrap;
+            },
             el: wrap
         };
     }
@@ -938,28 +1077,74 @@
         if (e.status === 401 || e.status === 403) return { text: `${label} rejected your API key. Check it in Settings.`, settings: true };
         if (/tool|function/i.test(msg) && /support/i.test(msg)) return { text: `"${model.name}" does not support tool use, which Yanai Code needs. Choose a different model.` };
         if (e.status === 404 || /model.*(not found|does not exist|decommissioned)|no endpoints found/i.test(msg)) return { text: `${label} could not find the model "${model.id}". Pick another model from the menu below the input.` };
-        if (e.status === 429) return { text: `${label} rate limit reached: ${msg.slice(0, 220)}${model.pid === 'openrouter' ? '\nOpenRouter free models allow about 50 requests a day (1000 after a one-time $10 credit). Try a Groq model.' : ''}` };
+        if (e.allLimited || (model.auto && e.status === 429)) {
+            const next = autoModel();
+            const when = next && next.allCooling ? new Date(next.allCooling).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+            return { text: `Every model you have a key for has reached its free limit${when ? ` (the first one is back at about ${when})` : ''}. Free tiers allow about 100 requests a day per Groq model and 50 a day across OpenRouter's free models; a one-time $10 OpenRouter credit raises that to 1,000 a day.`, settings: true };
+        }
+        if (e.status === 429) return { text: `${label} rate limit reached: ${msg.slice(0, 220)}\nChoose "Auto" in the model menu to switch models automatically when one runs out.${model.pid === 'openrouter' ? ' OpenRouter free models allow 50 requests a day (1,000 after a one-time $10 credit).' : ''}` };
         return { text: `${label}: ${msg}` };
     }
 
-    async function callModel(model, signal) {
+    // When a model cannot continue for a while, how long to rest it (seconds), or null.
+    function restFor(e, model) {
+        const msg = e.message || '';
+        if (e.status === 401 || e.status === 403) return null;
+        if (e.status === 404 || /no endpoints found|model.*(not found|does not exist|decommissioned)/i.test(msg)) return { secs: 86400, why: 'is not available right now' };
+        if (e.status === 429 || /rate limit|rate-limited/i.test(msg)) {
+            if (model.pid === 'openrouter' && /free-models-per-day|per day|daily/i.test(msg)) return { secs: secondsToUtcMidnight(), all: true, why: 'used up the free OpenRouter requests for today' };
+            if (/per day|daily|RPD|TPD/i.test(msg)) return { secs: e.retryAfter || 3600, why: 'reached its daily limit' };
+            if (/upstream|provider returned error/i.test(msg)) return { secs: 90, why: 'is busy right now' };
+            // Per-minute limits clear quickly; waiting keeps the same model and its context.
+            if ((e.retryAfter || 0) > 90) return { secs: e.retryAfter, why: 'is rate limited' };
+        }
+        if ((e.network || e.status >= 500) && e.retried) return { secs: 300, why: 'is not responding' };
+        return null;
+    }
+    async function callModel(model, signal, extraNudge) {
         let budget = contextBudget(model);
         let maxOut = maxOutFor(model);
         let rateRetries = 0, sizeRetries = 0, toolRetries = 0, netRetries = 0;
-        const dropParams = [];
-        let nudge = '';
+        let dropParams = [];
+        let nudge = extraNudge || '';
         while (true) {
             const req = buildRequest(model, budget, nudge);
             const live = liveAssistant();
             try {
                 setStatus('Thinking…');
                 const acc = await streamChat(model, req, signal, live, { maxOut, dropParams });
-                return { acc, live };
+                if (model.pid === 'openrouter') refreshOpenRouterQuota();
+                return { acc, live, model };
             } catch (e) {
                 live.remove();
                 if (isAbort(e) || signal.aborted) throw e;
                 const msg = e.message || '';
                 const k = model.pid + '|' + model.id;
+                if ((e.network || e.status >= 500) && netRetries > 0) e.retried = true;
+                const rest = restFor(e, model);
+                if (rest && model.auto) {
+                    coolModel(model, rest.secs, rest.all);
+                    const next = autoModel();
+                    if (next && !next.allCooling && !(next.pid === model.pid && next.id === model.id)) {
+                        addUiMessage('note', `${model.name} ${rest.why}, so Auto switched to ${next.name}.`);
+                        model = next;
+                        renderModelLabel();
+                        budget = contextBudget(model); maxOut = maxOutFor(model);
+                        rateRetries = sizeRetries = toolRetries = netRetries = 0; dropParams = [];
+                        continue;
+                    }
+                    // Everything is resting. If the first model is back soon, wait for it instead of giving up.
+                    const back = next && next.allCooling ? Math.ceil((next.allCooling - Date.now()) / 1000) : 0;
+                    if (next && back > 0 && back <= 180) {
+                        await waitWithCountdown(back + 1, 'all models are rate limited', signal);
+                        model = autoModel() || next;
+                        renderModelLabel();
+                        budget = contextBudget(model); maxOut = maxOutFor(model);
+                        rateRetries = sizeRetries = toolRetries = netRetries = 0; dropParams = [];
+                        continue;
+                    }
+                    e.allLimited = true;
+                }
                 // Groq: a malformed tool call can often be recovered from the failed text.
                 if (e.failed) {
                     const calls = textToolCalls(e.failed);
@@ -967,7 +1152,7 @@
                 }
                 if (e.status === 429 || /rate limit/i.test(msg)) {
                     const wait = e.retryAfter != null ? e.retryAfter : Math.min(60, 8 * Math.pow(2, rateRetries));
-                    if (rateRetries++ >= 6 || wait > 180 || /per day|daily|RPD|TPD|free-models-per-day/i.test(msg)) throw e;
+                    if (rateRetries++ >= 6 || wait > 180 || e.allLimited || /per day|daily|RPD|TPD|free-models-per-day/i.test(msg)) throw e;
                     await waitWithCountdown(Math.ceil(wait) + 1, `${PROVIDERS[model.pid].label} rate limit`, signal);
                     continue;
                 }
@@ -984,8 +1169,20 @@
                     saveLearned();
                     continue;
                 }
-                if (e.code === 'tool_use_failed' || /tool_use_failed|failed to call a function|failed to parse tool|invalid tool|tool call validation/i.test(msg)) {
-                    if (toolRetries++ >= 2) throw e;
+                if (e.code === 'tool_use_failed' || /tool_use_failed|failed to call a function|failed to parse tool|invalid tool|tool call validation|parsing failed|could not be parsed|output_parse_failed/i.test(msg)) {
+                    if (e.failed) S.session.lastFailed = String(e.failed).slice(0, 4000);
+                    if (toolRetries++ >= 2) {
+                        // This model keeps producing broken tool calls; in Auto, let another model take over.
+                        const other = model.auto ? (coolModel(model, 300), autoModel()) : null;
+                        if (other && !other.allCooling && !(other.pid === model.pid && other.id === model.id)) {
+                            addUiMessage('note', `${model.name} kept sending malformed tool calls, so Auto switched to ${other.name}.`);
+                            model = other; renderModelLabel();
+                            budget = contextBudget(model); maxOut = maxOutFor(model);
+                            rateRetries = sizeRetries = toolRetries = netRetries = 0; dropParams = []; nudge = extraNudge || '';
+                            continue;
+                        }
+                        throw e;
+                    }
                     nudge = 'Your previous tool call was invalid. Call exactly one of the provided tools with valid JSON arguments, or answer in plain text.';
                     continue;
                 }
@@ -1038,8 +1235,17 @@
         const signal = S.abort.signal;
         updateButtons();
         await refreshProjectSnapshot();
-        let steps = 0;
+        let steps = 0, recoveries = 0, nextNudge = '';
+        S.runChanged = new Set();
+        S.reads = {};
+        S.runStart = Date.now();
+        const statusTimer = setInterval(renderStatus, 1000);
         const maxSteps = Math.max(5, Number(settings.steps) || 40);
+        if (model.allCooling) {
+            addUiMessage('error', `Every model you have a key for has reached its free limit. The first one is back at about ${new Date(model.allCooling).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. A one-time $10 OpenRouter credit raises the free OpenRouter limit from 50 to 1,000 requests a day.`, { settings: true });
+            S.running = false; S.abort = null; S.runChanged = null; clearInterval(statusTimer); updateButtons();
+            return;
+        }
         try {
             while (true) {
                 if (signal.aborted) break;
@@ -1052,7 +1258,11 @@
                     addUiMessage('note', `Paused after ${maxSteps} steps. Send "continue" to keep going.`);
                     break;
                 }
-                const { acc, live } = await callModel(model, signal);
+                if (model.auto) { const m = autoModel(); if (m && !m.allCooling) model = m; }
+                const r = await callModel(model, signal, nextNudge);
+                nextNudge = '';
+                const { acc, live } = r;
+                model = r.model;
                 let calls = acc.calls.filter((c) => c && c.function && c.function.name);
                 let content = acc.content || '';
                 if (!calls.length && content) {
@@ -1062,15 +1272,29 @@
                 calls.forEach((c, i) => { if (!c.id) c.id = 'call_' + uid() + i; c.type = 'function'; });
                 const msg = { role: 'assistant', content: content || (calls.length ? null : ''), model: model.id };
                 if (acc.reasoning) msg.reasoning = acc.reasoning.slice(0, 20000);
+                if (model.auto) msg.auto = true;
                 if (calls.length) msg.tool_calls = calls.map((c) => ({ id: c.id, type: 'function', function: { name: toolName(c), arguments: c.function.arguments || '{}' } }));
                 s.messages.push(msg);
                 acc.content = content;
                 const wrap = live.finish(acc);
+                if (acc.thinkMs) msg.thinkMs = acc.thinkMs;
                 saveSessionSoon();
-                if (!calls.length) {
-                    if (!content.trim() && !acc.reasoning) addUiMessage('note', acc.finish === 'length' ? 'The model ran out of output tokens. Send "continue", or raise Max output tokens in Settings.' : 'The model returned an empty reply. Try again or pick another model.');
+                if (!calls.length && !content.trim()) {
+                    // Empty or cut-off reply: drop it and ask the model to carry on, instead of stopping silently.
+                    s.messages.pop();
+                    wrap.remove();
+                    if (recoveries++ < 2) {
+                        steps--;
+                        nextNudge = acc.finish === 'length'
+                            ? 'Your last reply hit the output limit before it finished, so nothing was saved. Write large files in parts: write_file with the first part, then append_file for each following part. Keep each part under about 250 lines.'
+                            : 'Your last reply was empty. Continue the task: call the next tool, or give your final summary if everything is done.';
+                        continue;
+                    }
+                    addUiMessage('note', acc.finish === 'length' ? 'The model ran out of output tokens. Send "continue", or raise Max output tokens in Settings.' : 'The model stopped without answering. Send "continue" or pick another model.');
                     break;
                 }
+                if (!calls.length) break;
+                if (acc.finish === 'length') calls.forEach((c) => { c.cut = true; });
                 // Execute tool calls in order.
                 let stop = false;
                 for (const call of msg.tool_calls) {
@@ -1082,7 +1306,9 @@
                     if (name !== 'update_todos') { wrap.appendChild(toolBlock(call, { status: 'running' }, null)); scrollBottom(); }
                     setStatus((TOOL_LABELS[name] || name) + '…');
                     let result;
-                    try { result = await executeTool(call, signal); }
+                    const orig = calls.find((c) => c.id === call.id);
+                    if (orig && orig.cut && parseArgs(call).__invalid) result = { text: 'Error: this call was cut off by the output limit, so it was not run. Write large files in parts: write_file with the first part, then append_file for the rest.', status: 'error' };
+                    else try { result = await executeTool(call, signal); }
                     catch (e) {
                         if (isAbort(e)) result = { text: 'Interrupted by the user.', status: 'error' };
                         else result = { text: 'Error: ' + (e.message || e), status: 'error' };
@@ -1106,6 +1332,12 @@
         } finally {
             repairToolPairs();
             if (signal.aborted) addUiMessage('note', 'Stopped.');
+            if (S.runChanged && S.runChanged.size) {
+                const files = Array.from(S.runChanged).filter((f) => !/^\.yanai\//.test(f)).slice(0, 40);
+                if (files.length) addUiMessage('changes', '', { files, secs: Math.round((Date.now() - (S.runStart || Date.now())) / 1000) });
+            }
+            S.runChanged = null;
+            clearInterval(statusTimer);
             S.running = false;
             S.abort = null;
             setStatus('');
@@ -1143,7 +1375,7 @@
     // ======================================================================
     // Agent: approvals and checkpoints
     // ======================================================================
-    const FILE_WRITERS = ['write_file', 'edit_file', 'create_presentation', 'render_video', 'export_pdf'];
+    const FILE_WRITERS = ['write_file', 'append_file', 'edit_file', 'create_presentation', 'render_video', 'export_pdf', 'generate_image'];
     function needsApproval(name, a) {
         const mode = settings.mode;
         if (mode === 'auto') return false;
@@ -1240,7 +1472,7 @@
     // Agent: tool execution
     // ======================================================================
     let changedThisStep = [];
-    function noteChange(path) { if (path) changedThisStep.push(String(path)); }
+    function noteChange(path) { if (path) { changedThisStep.push(String(path)); if (S.runChanged) S.runChanged.add(String(path)); } }
     function afterToolsStep() {
         const changed = changedThisStep.splice(0);
         if (!changed.length) return;
@@ -1251,6 +1483,44 @@
             const html = changed.find((p) => /(^|\/)index\.html?$/i.test(p)) || changed.find((p) => /\.html?$/i.test(p));
             if (html) openPreview(html, { quiet: true });
         }
+    }
+    async function diagnostics(path) {
+        if (!CODER || typeof CODER.check !== 'function') return '';
+        try { return String((await host('check', path)) || '').slice(0, 2500); } catch (e) { return ''; }
+    }
+    async function generateImageTool(call, a, signal) {
+        const prompt = String(a.prompt || '').trim();
+        if (!prompt) throw new Error('prompt is required');
+        let path = String(a.path || 'assets/image.jpg').replace(/\\/g, '/');
+        if (!/\.jpe?g$/i.test(path)) path = path.replace(/\.[a-z0-9]+$/i, '') + '.jpg';
+        const w = Math.max(256, Math.min(1280, Math.round(Number(a.width) || 1024)));
+        const h = Math.max(256, Math.min(1280, Math.round(Number(a.height) || 768)));
+        const url = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt.slice(0, 1500)) + `?width=${w}&height=${h}&seed=${Math.floor(Math.random() * 1e9)}&nologo=true`;
+        let bytes = null;
+        for (let attempt = 0; attempt < 5 && !bytes; attempt++) {
+            setBlockStatus(call.id, 'running', attempt ? 'retrying' : 'creating');
+            let res;
+            try { res = await fetch(url, { signal }); }
+            catch (e) { if (isAbort(e)) throw e; if (attempt >= 2) throw new Error('Could not reach the free image service.'); await sleep(3000, signal); continue; }
+            if (res.status === 402 || res.status === 429) {
+                const t = await res.text().catch(() => '');
+                const m = /retry after (\d+)/i.exec(t);
+                await waitWithCountdown((m ? Number(m[1]) : 45) + 1, 'free image limit: one image per 45 seconds', signal);
+                continue;
+            }
+            if (!res.ok) { if (attempt >= 2) throw new Error(`The image service answered HTTP ${res.status}.`); await sleep(4000, signal); continue; }
+            const type = res.headers.get('content-type') || '';
+            if (!/^image\//.test(type)) throw new Error('The image service did not return an image.');
+            bytes = new Uint8Array(await res.arrayBuffer());
+        }
+        if (!bytes) throw new Error('The free image service is busy. Try again in a minute.');
+        await checkpoint(path);
+        const r = await host('write', path, bytes);
+        noteChange(r.path);
+        const meta = S.session.meta[call.id] = S.session.meta[call.id] || {};
+        meta.image = r.path; meta.v = Date.now();
+        meta.summary = `${w}×${h} · ${fmtBytes(r.size)}`;
+        return { text: `Saved ${r.path} (${w}×${h} JPEG, ${fmtBytes(r.size)}). Use it with a path relative to the page, e.g. <img src="${r.path}" alt="...">.` };
     }
     function strArg(v) { return typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v, null, 2); }
 
@@ -1274,6 +1544,15 @@
             case 'read_file': {
                 if (!a.path) throw new Error('path is required');
                 const r = await host('read', a.path, a.offset, a.limit);
+                let hash = 0;
+                for (let i = 0; i < r.text.length; i++) hash = (hash * 31 + r.text.charCodeAt(i)) | 0;
+                const sig = `${r.path}:${r.from}-${r.to}:${hash}`;
+                S.reads = S.reads || {};
+                const seen = (S.reads[sig] = (S.reads[sig] || 0) + 1);
+                if (seen >= 3) {
+                    setBlockStatus(call.id, 'running', 'unchanged');
+                    return { text: `${r.path} has not changed since you last read it (you have read it ${seen - 1} times). Stop re-reading it. If you need specific lines, use search_files with a pattern, then make the change with edit_file, or move on to the next step.` };
+                }
                 if (r.binary) return { text: `${r.path} is a binary file (${fmtBytes(r.size)}). It cannot be shown as text; use open_preview to view it.` };
                 const lines = r.text.split('\n');
                 const width = String(r.to).length;
@@ -1281,22 +1560,43 @@
                 setBlockStatus(call.id, 'running', `${r.to - r.from + 1} lines`);
                 return { text: `${r.path} (lines ${r.from}-${r.to} of ${r.totalLines})\n${body}${r.to < r.totalLines ? `\n… ${r.totalLines - r.to} more lines (use offset)` : ''}` };
             }
+            case 'append_file': a.append = true; // falls through
             case 'write_file': {
                 if (!a.path) throw new Error('path is required');
-                const content = strArg(a.content);
+                let content = strArg(a.content);
+                if (!a.append && /\.html?$/i.test(a.path) && !/<html[\s>]|<!doctype|<head[\s>]|<body[\s>]/i.test(content)) {
+                    // Looks like the next part of a page, not a whole page: don't let it wipe the start of the file.
+                    const cur = await host('readRaw', a.path).catch(() => null);
+                    if (cur && typeof cur.text === 'string' && /<html[\s>]|<!doctype/i.test(cur.text) && content.length < cur.text.length * 3) {
+                        return { text: `Not written: ${a.path} already starts a full page (<html>/<head>), and this content has no <html> or <head>, so it looks like the next part. To add it to the end, call append_file. To replace the whole page, send the complete page (with <!DOCTYPE html>) to write_file.`, status: 'error' };
+                    }
+                }
+                let notes = '';
+                if (/\.html?$/i.test(a.path) && /\sintegrity\s*=/i.test(content)) {
+                    // Models invent integrity hashes, and a wrong hash stops the file from loading.
+                    content = content.replace(/\s+integrity\s*=\s*("[^"]*"|'[^']*')/gi, '');
+                    notes += '\nNote: removed integrity="..." attributes (wrong hashes block CDN files from loading).';
+                }
                 await checkpoint(a.path);
+                if (a.append) {
+                    const cur = await host('readRaw', a.path).catch(() => null);
+                    if (cur && typeof cur.text === 'string') content = cur.text + (cur.text && !cur.text.endsWith('\n') && !content.startsWith('\n') ? '\n' : '') + content;
+                }
                 const cp = S.session.checkpoints[S.turn];
                 const before = cp && typeof cp[a.path] === 'string' ? cp[a.path] : null;
                 const r = await host('write', a.path, content);
                 const meta = S.session.meta[call.id] = S.session.meta[call.id] || {};
-                if (before != null && !r.created && before.length < 200000) meta.before = before;
+                if (before != null && !r.created && !a.append && before.length < 200000) meta.before = before;
                 noteChange(r.path);
                 const lines = content.split('\n').length;
-                if (meta.before != null) {
+                if (a.append) meta.summary = `<span class="add">+${strArg(a.content).split('\n').length}</span> lines`;
+                else if (meta.before != null) {
                     const rows = lineDiff(meta.before, content);
                     meta.summary = `<span class="add">+${rows.filter((x) => x[0] === 'a').length}</span> <span class="del">−${rows.filter((x) => x[0] === 'd').length}</span>`;
                 } else meta.summary = `<span class="add">+${lines}</span> lines`;
-                return { text: `${r.created ? 'Created' : 'Overwrote'} ${r.path} (${lines} lines, ${fmtBytes(r.size)}).` };
+                const problems = await diagnostics(r.path);
+                if (problems) { meta.problems = problems; meta.summary += ' <span class="del">· problems</span>'; }
+                return { text: `${a.append ? 'Appended to' : r.created ? 'Created' : 'Overwrote'} ${r.path} (now ${lines} lines, ${fmtBytes(r.size)}).${notes}${problems ? `\nProblems found (fix them${a.append || /part/i.test(String(a.content).slice(-200)) ? ' unless more parts are still coming' : ''}):\n${problems}` : ''}` };
             }
             case 'edit_file': {
                 if (!a.path) throw new Error('path is required');
@@ -1311,8 +1611,10 @@
                     const from = Math.max(1, startLine - 2), to = Math.min(lines.length, startLine + strArg(a.new_string).split('\n').length + 1);
                     snippet = lines.slice(from - 1, to).map((l, i) => String(from + i).padStart(4) + '\t' + l).join('\n');
                 }
-                return { text: `Edited ${r.path} (${r.replacements} replacement${r.replacements > 1 ? 's' : ''}).${snippet ? '\n' + snippet.slice(0, 3000) : ''}` };
+                const problems = await diagnostics(r.path);
+                return { text: `Edited ${r.path} (${r.replacements} replacement${r.replacements > 1 ? 's' : ''}${r.fuzzy ? ', matched ignoring ' + (r.fuzzy === 'indent' ? 'indentation' : 'quote style') : ''}).${snippet ? '\n' + snippet.slice(0, 3000) : ''}${problems ? `\nProblems found (fix them):\n${problems}` : ''}` };
             }
+            case 'generate_image': return generateImageTool(call, a, signal);
             case 'delete_file': {
                 await checkpoint(a.path);
                 const r = await host('delete', a.path);
@@ -1836,8 +2138,8 @@
     // ======================================================================
     function renderModelLabel() {
         const m = currentModel();
-        $('model-label').textContent = m ? `${m.name}` : 'Choose a model';
-        $('model-btn').title = m ? `${PROVIDERS[m.pid].label} · ${m.id}` : 'Choose a model';
+        $('model-label').textContent = m ? (m.auto ? `Auto · ${m.name.replace(/^Nvidia /, '')}` : m.name) : 'Choose a model';
+        $('model-btn').title = m ? `${m.auto ? 'Auto picks the best available model. Now: ' : ''}${PROVIDERS[m.pid].label} · ${m.id}` : 'Choose a model';
     }
     const MODES = {
         ask: ['Ask before edits', 'Approve every file change and command'],
@@ -1852,13 +2154,22 @@
     }
     function renderModelMenu() {
         const cur = currentModel();
+        const isAuto = String(settings.model || 'auto') === 'auto';
         let html = '';
+        if (anyProviderReady()) {
+            html += `<button class="pop-item pop-auto ${isAuto ? 'active' : ''}" data-model="auto"><span>Auto <em class="pop-tag good">Recommended</em></span>
+                <small>Uses the best free model available and switches when one hits its limit${isAuto && cur ? `. Now: ${esc(cur.name)}` : ''}</small></button>`;
+        }
         for (const pid of Object.keys(PROVIDERS)) {
             const p = PROVIDERS[pid];
             if (!providerReady(pid)) continue;
             html += `<div class="pop-group"><span>${esc(p.label)}</span></div>`;
-            html += modelsFor(pid).map((m) => `<button class="pop-item ${cur && cur.pid === pid && cur.id === m.id ? 'active' : ''}" data-model="${esc(pid + '|' + m.id)}">
-                <span>${esc(m.name)}</span><small>${esc(m.id)}${m.ctx ? ` · ${Math.round(m.ctx / 1000)}K context` : ''}</small></button>`).join('');
+            html += modelsFor(pid).map((m) => {
+                const q = quotaText(pid, m.id);
+                const resting = isCooling(pid, m.id);
+                return `<button class="pop-item ${!isAuto && cur && cur.pid === pid && cur.id === m.id ? 'active' : ''}" data-model="${esc(pid + '|' + m.id)}">
+                <span>${esc(m.name)}${m.tag ? ` <em class="pop-tag">${esc(m.tag)}</em>` : ''}</span><small>${resting ? '<b class="warn">Limit reached</b> · ' : ''}${q ? esc(q) + ' · ' : ''}${m.ctx ? `${Math.round(m.ctx / 1000)}K context` : esc(m.id)}</small></button>`;
+            }).join('');
         }
         if (!html) html = '<div class="pop-empty">No model provider is set up yet.</div>';
         html += '<div class="pop-group"><span class="link-btn" data-action="settings">API keys…</span></div>';
@@ -2024,7 +2335,7 @@
                     case 'open-chat-site': openExternal(CHAT_SITE); break;
                     case 'send': { const v = $('input').value; $('input').value = ''; autosize(); send(v); break; }
                     case 'stop': stop(); break;
-                    case 'model-menu': { const m = $('model-menu'); const open = m.classList.contains('hidden'); closePopovers('model-menu'); if (open) { renderModelMenu(); for (const pid of Object.keys(PROVIDERS)) { const c = modelCache[pid]; if (providerReady(pid) && (!c || Date.now() - c.at > 6 * 3600e3)) refreshModels(pid, true); } } m.classList.toggle('hidden', !open); $('model-btn').setAttribute('aria-expanded', String(open)); break; }
+                    case 'model-menu': { const m = $('model-menu'); const open = m.classList.contains('hidden'); closePopovers('model-menu'); if (open) { renderModelMenu(); refreshOpenRouterQuota().then(() => { if (!$('model-menu').classList.contains('hidden')) renderModelMenu(); }); for (const pid of Object.keys(PROVIDERS)) { const c = modelCache[pid]; if (providerReady(pid) && (!c || Date.now() - c.at > 6 * 3600e3)) refreshModels(pid, true); } } m.classList.toggle('hidden', !open); $('model-btn').setAttribute('aria-expanded', String(open)); break; }
                     case 'mode-menu': { const m = $('mode-menu'); const open = m.classList.contains('hidden'); closePopovers('mode-menu'); if (open) renderModeMenu(); m.classList.toggle('hidden', !open); $('mode-btn').setAttribute('aria-expanded', String(open)); break; }
                     case 'pv-reload': if (S.preview.target) openPreview(S.preview.target); else if ($('pv-address').value.trim()) openPreview($('pv-address').value.trim()); break;
                     case 'pv-open': if (S.preview.target) { if (S.preview.kind === 'url') openExternal(S.preview.target); else host('openPath', S.preview.target).catch((er) => toast(er.message, 'error')); } break;
@@ -2042,6 +2353,8 @@
                 }
                 return;
             }
+            const opener = t.closest('[data-open]');
+            if (opener && opener.dataset.open && !t.closest('.tool-head')) { openTarget(opener.dataset.open); return; }
             const head = t.closest('.tool-head');
             if (head) {
                 const open = t.closest('[data-open]');
@@ -2175,6 +2488,7 @@
                 await useWorkspace(ws, s ? { sessionId: s.id } : {});
             } catch (e) { renderShell(); }
         } else renderShell();
+        refreshOpenRouterQuota().then(renderModelLabel);
         // Refresh stale model info (context sizes) quietly.
         for (const pid of ['groq', 'openrouter']) {
             const c = modelCache[pid];

@@ -185,7 +185,8 @@ html.msg-wide .transcript { max-width: 64rem; }
 .msg-ai pre code { background: none; border: 0; padding: 0; font-size: .8rem; line-height: 1.6; }
 .msg-ai a { text-decoration: underline; text-underline-offset: 2px; }
 .msg-ai table { border-collapse: collapse; margin: 0 0 .8rem; font-size: .85rem; display: block; overflow-x: auto; }
-.msg-ai th, .msg-ai td { border: 1px solid var(--border); padding: .35rem .55rem; text-align: left; }
+.msg-ai th, .msg-ai td { border: 1px solid var(--border); padding: .35rem .55rem; text-align: left; vertical-align: top; min-width: 5.5rem; overflow-wrap: normal; word-break: normal; }
+.msg-ai th { background: var(--surface-2); font-weight: 600; }
 .msg-ai blockquote { margin: 0 0 .8rem; padding: .4rem .8rem; border-left: 3px solid var(--border-strong); color: var(--text-2); }
 .copy-code { position: absolute; top: .4rem; right: .4rem; font-size: .66rem; padding: .15rem .45rem; border-radius: .35rem; border: 1px solid var(--border); background: var(--surface); opacity: 0; transition: opacity .15s; }
 .msg-ai pre:hover .copy-code { opacity: 1; }
@@ -270,11 +271,17 @@ html.msg-wide .composer-wrap { max-width: 66.8rem; }
 .composer-hint { font-size: .66rem; color: var(--muted); text-align: center; margin-top: .4rem; }
 .pop-anchor { position: relative; }
 .popover { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 50; width: 21rem; max-height: 26rem; overflow: auto; background: var(--surface); border: 1px solid var(--border-strong); border-radius: .8rem; box-shadow: var(--shadow); padding: .35rem; }
+#model-menu { width: 25rem; max-height: 30rem; }
 .pop-group { font-size: .64rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: .5rem .55rem .2rem; display: flex; align-items: center; justify-content: space-between; }
 .pop-item { width: 100%; display: flex; flex-direction: column; align-items: flex-start; padding: .42rem .55rem; border-radius: .5rem; border: 0; background: none; text-align: left; font-size: .8rem; }
 .pop-item:hover { background: var(--surface-2); }
 .pop-item.active { background: var(--surface-3); }
 .pop-item small { font-size: .68rem; color: var(--muted); }
+.pop-item > span { display: flex; align-items: center; gap: .4rem; }
+.pop-tag { font-style: normal; font-size: .62rem; font-weight: 600; padding: .05rem .4rem; border-radius: 999px; background: var(--surface-3); color: var(--muted); }
+.pop-tag.good { background: color-mix(in srgb, var(--ok, #3fb950) 18%, transparent); color: var(--ok, #3fb950); }
+.pop-item small .warn { color: var(--warn, #d29922); font-weight: 600; }
+.pop-auto { margin-bottom: .2rem; }
 .pop-empty { font-size: .76rem; color: var(--muted); padding: .4rem .55rem; }
 .pop-custom { display: flex; gap: .35rem; padding: .35rem .3rem .25rem; }
 .pop-custom input { flex: 1; min-width: 0; }
@@ -403,3 +410,18 @@ html.msg-wide .composer-wrap { max-width: 66.8rem; }
 
 @media (max-width: 1100px) { .side { width: 228px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Generated images inside tool blocks */
+.gen-img { padding: .6rem .8rem; display: grid; gap: .45rem; }
+.gen-img img { max-width: 100%; max-height: 16rem; border-radius: .5rem; border: 1px solid var(--border); justify-self: start; }
+.gen-img p { margin: 0; font-size: .74rem; color: var(--muted); }
+.tool.ok:has(.gen-img img) .tool-body { display: block; }
+
+/* End-of-run summary */
+.changes-card { border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-1, var(--surface-2)); padding: .55rem .7rem; display: grid; gap: .45rem; }
+.changes-head { display: flex; align-items: center; gap: .45rem; font-size: .8rem; font-weight: 600; }
+.changes-head svg { width: 1rem; height: 1rem; stroke: var(--ok); fill: none; stroke-width: 2.2; }
+.changes-head .btn { margin-left: auto; }
+.changes-list { display: flex; flex-wrap: wrap; gap: .3rem; }
+.changes-file { font: .72rem var(--mono); border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); border-radius: .4rem; padding: .15rem .45rem; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes-file:hover { color: var(--text); border-color: var(--border-strong); }

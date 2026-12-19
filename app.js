@@ -22,11 +22,11 @@ function openRouterReferer() {
 const RATE_LIMITS = {
     openrouter: { rpm: 20, dailyFallback: 50 },
     groq: {
-        default: { rpm: 30, rpd: 1000, tpm: 8000 },
+        default: { rpm: 30, rpd: 100, tpm: 8000 },
         models: {
-            'openai/gpt-oss-120b': { rpm: 30, rpd: 1000, tpm: 8000 },
-            'openai/gpt-oss-20b': { rpm: 30, rpd: 1000, tpm: 8000 },
-            'qwen/qwen3.8-27b': { rpm: 30, rpd: 1000, tpm: 8000 }
+            'openai/gpt-oss-120b': { rpm: 30, rpd: 100, tpm: 8000 },
+            'openai/gpt-oss-20b': { rpm: 30, rpd: 100, tpm: 8000 },
+            'qwen/qwen3.8-27b': { rpm: 30, rpd: 100, tpm: 8000 }
         }
     }
 };
@@ -122,27 +122,27 @@ const MODEL_META = {
     },
     'openai/gpt-oss-120b': {
         context: 131072, maxOutput: 65536, vision: false, speed: 500,
-        inputPrice: 0.15, outputPrice: 0.60, daily: 1000, rpm: 30, shared: false,
+        inputPrice: 0.15, outputPrice: 0.60, daily: 100, rpm: 30, shared: false,
         short: 'GPT-OSS 120B', params: '120B · reasoning', color: 'green',
         bestFor: 'Deep reasoning and complex tasks',
         strengths: ['130K-token context', 'Reasoning effort control', 'Very high throughput on Groq'],
-        limits: ['Free tier: 1,000 requests/day per model', 'Free tier: 8K tokens/min and 200K tokens/day', 'Text-only input']
+        limits: ['Free tier: about 100 requests/day per model (live count shown after your first message)', 'Free tier: 8K tokens/min and 200K tokens/day', 'Text-only input']
     },
     'openai/gpt-oss-20b': {
         context: 131072, maxOutput: 65536, vision: false, speed: 1000,
-        inputPrice: 0.075, outputPrice: 0.30, daily: 1000, rpm: 30, shared: false,
+        inputPrice: 0.075, outputPrice: 0.30, daily: 100, rpm: 30, shared: false,
         short: 'GPT-OSS 20B', params: '20B · reasoning', color: 'blue',
         bestFor: 'Fastest responses and quick Q&A',
         strengths: ['Fastest model in this workspace', '130K-token context', 'Reasoning effort control'],
-        limits: ['Free tier: 1,000 requests/day per model', 'Free tier: 8K tokens/min and 200K tokens/day', 'Text-only input']
+        limits: ['Free tier: about 100 requests/day per model (live count shown after your first message)', 'Free tier: 8K tokens/min and 200K tokens/day', 'Text-only input']
     },
     'qwen/qwen3.8-27b': {
         context: 131072, maxOutput: 16384, vision: true, speed: 450,
-        inputPrice: 0.80, outputPrice: 4.00, daily: 1000, rpm: 30, shared: false,
+        inputPrice: 0.80, outputPrice: 4.00, daily: 100, rpm: 30, shared: false,
         short: 'Qwen 3.8 27B', params: '27B · multilingual · vision', color: 'slate',
         bestFor: 'Multilingual tasks, writing, and image understanding',
         strengths: ['Strong multilingual coverage', 'Balanced reasoning and writing', 'Accepts image input on Groq'],
-        limits: ['Free tier: 1,000 requests/day per model', 'Smallest output ceiling on Groq (16K tokens)']
+        limits: ['Free tier: about 100 requests/day per model (live count shown after your first message)', 'Smallest output ceiling on Groq (16K tokens)']
     }
 };
 
@@ -460,10 +460,11 @@ function nextUtcMidnight() {
 // Groq reports resets as Go-style durations such as "2m59.56s".
 function parseDurationMs(value) {
     if (!value) return 0;
-    const parts = String(value).trim().match(/(\d+(?:\.\d+)?)(h|m|s)/g);
+    const parts = String(value).trim().match(/(\d+(?:\.\d+)?)(ms|h|m|s)/g);
     if (!parts) return 0;
     return Math.round(parts.reduce((total, part) => {
         const amount = parseFloat(part);
+        if (part.endsWith('ms')) return total + amount;
         if (part.endsWith('h')) return total + amount * 3600000;
         if (part.endsWith('m')) return total + amount * 60000;
         return total + amount * 1000;
@@ -555,7 +556,7 @@ function getModelRateInfo(providerId, modelId) {
         ? RATE_LIMITS.openrouter
         : (RATE_LIMITS.groq.models[modelId] || RATE_LIMITS.groq.default);
     const s = isOpenRouter ? getOpenRouterRateState() : getGroqRateState(modelId);
-    const liveDaily = !!s.live && (isOpenRouter || Number(s.live.limit) >= 200);
+    const liveDaily = !!s.live && Number(s.live.limit) > 0;
     const dayLimit = liveDaily ? s.live.limit : (isOpenRouter ? cfg.dailyFallback : cfg.rpd);
     const dayRemaining = liveDaily ? s.live.remaining : Math.max(0, dayLimit - s.dailyUsed);
     const minuteLimit = (!isOpenRouter && Number(s.minuteLimit) > 0) ? Number(s.minuteLimit) : cfg.rpm;
@@ -621,11 +622,10 @@ function applyGroqQuotaHeaders(modelId, response) {
         const resetHeader = response.headers.get('x-ratelimit-reset-requests') || '';
         const resetMs = parseDurationMs(resetHeader);
 
-        // Groq exposes both per-minute and per-day counters depending on
-        // the endpoint. Only treat a header as the daily limit when it is
-        // clearly a daily-sized quota; otherwise a short reset would wipe
-        // the 1,000/day count every few minutes.
-        if (Number.isFinite(limit) && limit >= 200 && Number.isFinite(remaining)) {
+        // Groq's request headers are normally per day (100 a day on the free
+        // tier, resetting in hours). A small limit with a short reset is a
+        // per-minute counter instead.
+        if (Number.isFinite(limit) && limit > 0 && Number.isFinite(remaining) && (limit >= 200 || resetMs > 5 * 60000)) {
             const fetchedAt = Date.now();
             s.live = {
                 limit,
@@ -3217,7 +3217,7 @@ function parseGroqErrorBody(raw, status) {
     if (status === 401 || status === 403) {
         message = 'Invalid or unauthorized Groq API key. Update it in Settings.';
     } else if (status === 429) {
-        message = 'Groq rate limit reached. Free tier allows 30 requests/minute and 1,000/day per model (8K tokens/minute). Wait for the limit to reset, then try again.';
+        message = 'Groq rate limit reached. Free tier allows about 30 requests/minute and 100/day per model (8K tokens/minute). Wait for the limit to reset, then try again.';
     } else if (status >= 500) {
         message = `Groq service error (HTTP ${status}). Please try again shortly.`;
     }

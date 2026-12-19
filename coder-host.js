@@ -8,6 +8,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const os = require('os');
 const { spawn } = require('child_process');
+const vm = require('vm');
 const { pathToFileURL } = require('url');
 
 const PREVIEW_SCHEME = 'yanai-preview';
@@ -73,7 +74,7 @@ const PREVIEW_BRIDGE = `<script>(function(){if(window.__yanaiBridge)return;windo
 function post(level,args){try{parent.postMessage({__yanaiPreview:1,level:level,text:Array.prototype.map.call(args,function(a){
 if(a instanceof Error)return a.stack||a.message;if(typeof a==='object'){try{return JSON.stringify(a)}catch(e){return String(a)}}return String(a)}).join(' ').slice(0,2000),href:location.pathname},'*')}catch(e){}}
 ['error','warn','log','info'].forEach(function(l){var o=console[l];console[l]=function(){post(l,arguments);return o.apply(console,arguments)}});
-window.addEventListener('error',function(e){post('error',[(e.message||'Error')+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':'')])});
+window.addEventListener('error',function(e){var t=e.target;if(t&&t!==window&&t.tagName){var u=t.src||t.href||'';if(u)post('error',['Failed to load '+t.tagName.toLowerCase()+': '+u+(t.integrity?' (its integrity hash does not match; remove the integrity attribute)':'')]);return}post('error',[(e.message||'Error')+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':'')])},true);
 window.addEventListener('unhandledrejection',function(e){post('error',['Unhandled promise rejection: '+(e.reason&&(e.reason.stack||e.reason.message)||e.reason)])});
 window.addEventListener('load',function(){post('ready',['loaded'])});})();</script>`;
 
@@ -211,31 +212,147 @@ async function writeFile(rel, content, encoding) {
     return { path: toRel(full), created: !existed, size: st.size };
 }
 
+// Typographic quotes, dashes and odd spaces that models often "fix" when copying text.
+function normalizeChars(v) {
+    return v.replace(/[\u2018\u2019\u201A\u201B]/g, "'").replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+        .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u00A0\u2002-\u200A\u202F\u205F\u3000]/g, ' ');
+}
+// Finds old_string in text: exact, then ignoring quote/space style, then line by line ignoring
+// indentation and trailing spaces. Returns match ranges in the original text.
+function findMatches(text, find) {
+    const exact = [];
+    for (let i = text.indexOf(find); i !== -1; i = text.indexOf(find, i + find.length)) exact.push([i, i + find.length]);
+    if (exact.length) return { ranges: exact, how: 'exact' };
+    const nt = normalizeChars(text), nf = normalizeChars(find);
+    const uni = [];
+    for (let i = nt.indexOf(nf); i !== -1; i = nt.indexOf(nf, i + nf.length)) uni.push([i, i + nf.length]);
+    if (uni.length) return { ranges: uni, how: 'quotes' };
+    const want = find.replace(/\n+$/, '').split('\n').map((l) => normalizeChars(l).trim());
+    while (want.length && !want[0]) want.shift();
+    while (want.length && !want[want.length - 1]) want.pop();
+    if (!want.length) return { ranges: [], how: '' };
+    const lines = [];
+    let pos = 0;
+    for (const l of text.split('\n')) { lines.push({ start: pos, end: pos + l.length, key: normalizeChars(l).trim() }); pos += l.length + 1; }
+    const loose = [];
+    for (let i = 0; i + want.length <= lines.length; i++) {
+        let ok = true;
+        for (let j = 0; j < want.length && ok; j++) ok = lines[i + j].key === want[j];
+        if (ok) { loose.push([lines[i].start, lines[i + want.length - 1].end]); i += want.length - 1; }
+    }
+    return { ranges: loose, how: loose.length ? 'indent' : '' };
+}
+// Re-indents replacement lines when the match ignored indentation.
+function reindent(original, find, repl) {
+    const indentOf = (l) => (/^[ \t]*/.exec(l) || [''])[0];
+    const firstOrig = original.split('\n').find((l) => l.trim()) || '';
+    const firstFind = find.split('\n').find((l) => l.trim()) || '';
+    const have = indentOf(firstOrig), had = indentOf(firstFind);
+    if (have === had) return repl;
+    return repl.split('\n').map((l) => (l.startsWith(had) ? have + l.slice(had.length) : (l.trim() ? have + l.trimStart() : l))).join('\n');
+}
+// The lines most like old_string, numbered, so the next attempt can succeed without re-reading.
+function missHint(text, find, repl) {
+    const key = (l) => normalizeChars(l).replace(/\s+/g, ' ').trim();
+    if (repl && repl.trim().length >= 20 && key(text).includes(key(repl))) return 'new_string is already in the file, so this edit may already be applied.';
+    const lines = text.split('\n');
+    const want = find.split('\n').map(key).filter((l) => /[A-Za-z0-9]/.test(l));
+    if (!want.length) return '';
+    let best = -1, bestScore = 0;
+    for (let i = 0; i < lines.length; i++) {
+        let score = 0;
+        for (let j = 0; j < want.length && i + j < lines.length; j++) if (key(lines[i + j]) === want[j]) score++;
+        if (score > bestScore) { bestScore = score; best = i; }
+    }
+    if (best < 0) {
+        // No identical line: use the line that shares the most words with old_string's first line.
+        const words = (v) => new Set(v.toLowerCase().match(/[a-z0-9_$]+/g) || []);
+        const w0 = words(want[0]);
+        let top = 0;
+        lines.forEach((l, i) => {
+            const w = words(l);
+            let shared = 0;
+            w.forEach((x) => { if (w0.has(x)) shared++; });
+            const sim = shared / Math.max(1, Math.max(w.size, w0.size));
+            if (sim > top) { top = sim; best = i; }
+        });
+        if (best < 0 || top < 0.34) return '';
+    }
+    const from = Math.max(0, best - 2), to = Math.min(lines.length, best + Math.max(want.length, 3) + 3);
+    return 'Closest lines in the file now:\n' + lines.slice(from, to).map((l, i) => `${String(from + i + 1).padStart(5)}\t${l.slice(0, 200)}`).join('\n');
+}
 async function editFile(rel, oldStr, newStr, replaceAll) {
     const full = resolveIn(rel);
     const buf = await fsp.readFile(full).catch(() => null);
     if (!buf) throw new Error(`File not found: ${rel}. Use write_file to create it.`);
-    let text = buf.toString('utf8');
-    const crlf = /\r\n/.test(text);
-    let find = String(oldStr == null ? '' : oldStr);
-    let repl = String(newStr == null ? '' : newStr);
+    const raw = buf.toString('utf8');
+    const crlf = /\r\n/.test(raw);
+    const text = crlf ? raw.replace(/\r\n/g, '\n') : raw;
+    const find = String(oldStr == null ? '' : oldStr).replace(/\r\n/g, '\n');
+    const repl = String(newStr == null ? '' : newStr).replace(/\r\n/g, '\n');
     if (!find) throw new Error('old_string is empty. Use write_file to replace the whole file.');
-    if (crlf && !find.includes('\r\n')) { find = find.replace(/\n/g, '\r\n'); repl = repl.replace(/\n/g, '\r\n'); }
-    let count = text.split(find).length - 1;
-    if (count === 0) {
-        // Forgive trailing-whitespace differences on each line.
-        const norm = (s) => s.split(/\r?\n/).map((l) => l.replace(/\s+$/, '')).join('\n');
-        const normText = norm(text);
-        const normFind = norm(find);
-        const c2 = normText.split(normFind).length - 1;
-        if (c2 === 1 && !crlf) { text = normText; find = normFind; count = 1; }
+    if (find === repl) throw new Error('old_string and new_string are identical, so there is nothing to change.');
+    const { ranges, how } = findMatches(text, find);
+    if (!ranges.length) {
+        const hint = missHint(text, find, repl);
+        throw new Error(`old_string was not found in ${rel}.` + (hint ? '\n' + hint : ' Read the file again and copy the exact text.'));
     }
-    if (count === 0) throw new Error(`old_string was not found in ${rel}. Read the file again and copy the exact text (including indentation).`);
-    if (count > 1 && !replaceAll) throw new Error(`old_string appears ${count} times in ${rel}. Include more surrounding lines so it is unique, or set replace_all.`);
-    const before = text;
-    const after = replaceAll ? text.split(find).join(repl) : text.replace(find, () => repl);
-    await fsp.writeFile(full, after, 'utf8');
-    return { path: toRel(full), replacements: replaceAll ? count : 1, before, after };
+    if (ranges.length > 1 && !replaceAll) throw new Error(`old_string appears ${ranges.length} times in ${rel}. Include more surrounding lines so it is unique, or set replace_all.`);
+    let after = '';
+    let last = 0;
+    for (const [s0, e0] of (replaceAll ? ranges : ranges.slice(0, 1))) {
+        const piece = text.slice(s0, e0);
+        after += text.slice(last, s0) + (how === 'indent' ? reindent(piece, find, repl) : repl);
+        last = e0;
+    }
+    after += text.slice(last);
+    await fsp.writeFile(full, crlf ? after.replace(/\n/g, '\r\n') : after, 'utf8');
+    return { path: toRel(full), replacements: replaceAll ? ranges.length : 1, before: text, after, fuzzy: how !== 'exact' ? how : '' };
+}
+
+// Quick syntax check after a write, so mistakes are caught before the code is run.
+function syntaxError(code, filename, lineOffset) {
+    try { new vm.Script(code, { filename, lineOffset: lineOffset || 0 }); return ''; }
+    catch (e) {
+        if (!(e instanceof SyntaxError)) return '';
+        const where = String(e.stack || '').split('\n').slice(0, 3).join('\n');
+        return `${where}\nSyntaxError: ${e.message}`;
+    }
+}
+function checkSource(rel, text) {
+    const ext = path.extname(rel).toLowerCase();
+    const issues = [];
+    if (ext === '.json') {
+        try { JSON.parse(text); } catch (e) { issues.push(`${rel}: invalid JSON: ${e.message}`); }
+    } else if (ext === '.js' || ext === '.cjs') {
+        const isModule = /^\s*(import\s[\s\S]*?from\s|import\s*['"{*]|export\s)/m.test(text);
+        if (!isModule) {
+            const body = text.replace(/^#!.*/, '');
+            const err = syntaxError(`(async function (exports, require, module, __filename, __dirname) {${body}\n})`, rel);
+            if (err) issues.push(err);
+        }
+    } else if (ext === '.html' || ext === '.htm') {
+        const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+        let m;
+        while ((m = re.exec(text))) {
+            const attrs = m[1];
+            if (/\bsrc\s*=/i.test(attrs)) continue;
+            const type = (/\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs) || [])[1] || '';
+            if (type && !/^(text|application)\/(javascript|ecmascript)$/i.test(type)) continue;
+            const line = text.slice(0, m.index + m[0].indexOf('>') + 1).split('\n').length - 1;
+            const err = syntaxError(m[2], rel, line);
+            if (err) issues.push(err);
+        }
+        if (/<html[\s>]/i.test(text) && !/<meta[^>]+charset/i.test(text)) issues.push(`${rel}: add <meta charset="utf-8"> inside <head>, or emoji and accented text can show as garbage.`);
+        if (/<(link|script)\b[^>]*\bintegrity\s*=/i.test(text)) issues.push(`${rel}: a <link> or <script> has an integrity="..." attribute. A wrong hash blocks the file from loading; remove integrity attributes.`);
+    }
+    return issues.join('\n\n');
+}
+async function checkFile(rel) {
+    const full = resolveIn(rel);
+    const st = await fsp.stat(full).catch(() => null);
+    if (!st || !st.isFile() || st.size > MAX_READ_BYTES) return '';
+    return checkSource(toRel(full), await fsp.readFile(full, 'utf8'));
 }
 
 async function deletePath(rel) {
@@ -639,6 +756,7 @@ function register(opts) {
     handle('coder:read-raw', (rel) => readRaw(rel));
     handle('coder:write', (rel, content, encoding) => writeFile(rel, content, encoding));
     handle('coder:edit', (rel, o, n, all) => editFile(rel, o, n, all));
+    handle('coder:check', (rel) => checkFile(rel));
     handle('coder:delete', (rel) => deletePath(rel));
     handle('coder:search', (pattern, rel, include, max) => searchFiles(pattern, rel, include, max));
     handle('coder:stat', async (rel) => {

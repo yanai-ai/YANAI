@@ -10,12 +10,12 @@
 
     const MODES = [
         {
-            id: 'svg', title: 'Vector art', sub: 'Uses your keys',
-            note: 'Draws with the chat models your keys already unlock (Groq or OpenRouter free). A language model writes the artwork as SVG, so it suits logos, icons, illustrations and posters rather than photos. You can keep asking it to change the result.'
+            id: 'photo', title: 'Real image', sub: 'Free, no key',
+            note: 'Real AI images (photos, art, renders) from the free Pollinations service. No key needed. It is a shared third-party service: your prompt is sent to it, it allows about one image every 45 seconds (Yanai waits and retries for you), and it can be slow when busy.'
         },
         {
-            id: 'photo', title: 'Photo', sub: 'Free, no key',
-            note: 'Photo-style images from the free, open Pollinations service. No key needed, but it is a shared third-party service: your prompt is sent to it, results are public by link, images are small (up to 768 px), it allows roughly one image per 45 seconds, and it can be slow or busy.'
+            id: 'svg', title: 'Vector art', sub: 'Uses your keys',
+            note: 'A chat model from your Groq or OpenRouter key writes the artwork as SVG code. Best for logos, icons and simple illustrations you can keep editing, not photos.'
         }
     ];
 
@@ -45,7 +45,7 @@
 
     const state = {
         ready: false,
-        mode: 'svg',
+        mode: 'photo',
         style: 'none',
         ratio: '1:1',
         count: 1,
@@ -296,23 +296,55 @@
             const onAbort = () => { clearTimeout(timer); img.src = ''; reject(new DOMException('Aborted', 'AbortError')); };
             if (signal) signal.addEventListener('abort', onAbort, { once: true });
             img.onload = () => { clearTimeout(timer); resolve(); };
-            img.onerror = () => { clearTimeout(timer); reject(new Error('The free photo service is busy or limiting you (about one image per 45 seconds). Wait a minute and try again, or use Vector art.')); };
+            img.onerror = () => { clearTimeout(timer); reject(new Error('The free image service is busy right now. Wait a minute and try again.')); };
             img.src = url;
         });
     }
-    async function requestPhoto(prompt, signal) {
-        const [w, h] = pixelSize(state.ratio, 768);
+    function waitSeconds(seconds, signal, onTick) {
+        return new Promise((resolve, reject) => {
+            let left = Math.max(1, Math.ceil(seconds));
+            const tick = () => {
+                if (signal && signal.aborted) { clearInterval(timer); reject(new DOMException('Aborted', 'AbortError')); return; }
+                if (onTick) onTick(left);
+                if (left-- <= 0) { clearInterval(timer); resolve(); }
+            };
+            const timer = setInterval(tick, 1000);
+            tick();
+        });
+    }
+    async function requestPhoto(prompt, signal, onWait) {
+        const [w, h] = pixelSize(state.ratio, 1024);
         const seed = Math.floor(Math.random() * 1e9);
         const url = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) +
             `?width=${w}&height=${h}&seed=${seed}&nologo=true`;
         try {
-            const res = await fetch(url, { signal });
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            const blob = await res.blob();
-            if (!/^image\//.test(blob.type)) throw new Error('not an image');
-            return { blob, type: blob.type, model: 'Pollinations' };
+            for (let attempt = 0; ; attempt++) {
+                const res = await fetch(url, { signal });
+                if (res.status === 402 || res.status === 429) {
+                    // Free limit: about one image every 45 seconds per network. Wait and retry.
+                    const body = await res.text().catch(() => '');
+                    const m = /retry after (\d+)/i.exec(body);
+                    if (attempt >= 3) throw new Error('The free image service is busy. Try again in a minute.');
+                    await waitSeconds(m ? Number(m[1]) + 1 : 46, signal, onWait);
+                    if (onWait) onWait(0);
+                    continue;
+                }
+                if (!res.ok) {
+                    // A clear answer from the service: don't fall back to loading the URL directly,
+                    // which would save its "limit reached" picture as if it were the result.
+                    const err = new Error(res.status === 403
+                        ? 'The free image service refused this request. Try again in a minute.'
+                        : `The free image service is having trouble (HTTP ${res.status}). Try again in a minute.`);
+                    err.final = true;
+                    throw err;
+                }
+                const blob = await res.blob();
+                if (!/^image\//.test(blob.type)) { const err = new Error('The free image service did not return an image. Try again.'); err.final = true; throw err; }
+                return { blob, type: blob.type, model: 'Pollinations' };
+            }
         } catch (e) {
             if (signal && signal.aborted) throw e;
+            if (e.final || /busy/.test(e.message || '')) throw e;
             // Some browsers block reading the response; show the image straight from the service instead.
             await loadRemoteImage(url, signal);
             return { remoteUrl: url, type: 'image/jpeg', model: 'Pollinations' };
@@ -331,7 +363,8 @@
             if (p.error) {
                 html += `<div class="img-card failed" data-pending="${p.id}"><span>${escapeHtml(p.error)}</span><button type="button" class="btn-secondary btn-sm" data-dismiss="${p.id}">Dismiss</button></div>`;
             } else {
-                html += `<div class="img-card pending" data-pending="${p.id}"><div class="img-spinner"></div><span>${state.mode === 'photo' ? 'Waiting for the free photo service…' : 'Drawing…'}</span></div>`;
+                const msg = p.wait ? `Free limit: starting in ${p.wait}s…` : (p.mode === 'photo' ? 'Creating your image…' : 'Drawing…');
+                html += `<div class="img-card pending" data-pending="${p.id}"><div class="img-spinner"></div><span data-wait="${p.id}">${msg}</span></div>`;
             }
         });
         html += state.gallery.map(cardHtml).join('');
@@ -378,7 +411,7 @@
 
         const jobs = [];
         for (let i = 0; i < count; i++) {
-            const job = { id: uid() + i };
+            const job = { id: uid() + i, mode };
             state.pending.unshift(job);
             jobs.push(job);
         }
@@ -388,7 +421,11 @@
         await Promise.all(jobs.map(async (job) => {
             try {
                 const out = mode === 'photo'
-                    ? await requestPhoto(fullPrompt, controller.signal)
+                    ? await requestPhoto(fullPrompt, controller.signal, (left) => {
+                        job.wait = left;
+                        const el = document.querySelector(`[data-wait="${job.id}"]`);
+                        if (el) el.textContent = left ? `Free limit: starting in ${left}s…` : 'Creating your image…';
+                    })
                     : await requestSvg(choice, fullPrompt, controller.signal);
                 const rec = {
                     id: uid(), prompt: raw, mode, model: out.model, ratio: state.ratio, ts: Date.now(),
@@ -419,7 +456,7 @@
         state.viewerId = id;
         $('img-viewer-img').src = srcFor(rec);
         $('img-viewer-prompt').textContent = rec.prompt;
-        $('img-viewer-meta').textContent = `${rec.mode === 'photo' ? 'Photo' : 'Vector art'} · ${rec.model || ''} · ${rec.ratio} · ${new Date(rec.ts).toLocaleString()}`;
+        $('img-viewer-meta').textContent = `${rec.mode === 'photo' ? 'Real image' : 'Vector art'} · ${rec.model || ''} · ${rec.ratio} · ${new Date(rec.ts).toLocaleString()}`;
         $('img-viewer-edit').classList.toggle('hidden', !rec.svg);
         $('img-viewer').classList.remove('hidden');
     }
@@ -486,8 +523,8 @@
     function initOnce() {
         if (state.ready) return;
         state.ready = true;
-        const savedMode = pref('mode', 'svg');
-        state.mode = MODES.some((m) => m.id === savedMode) ? savedMode : 'svg';
+        const savedMode = pref('mode', 'photo');
+        state.mode = MODES.some((m) => m.id === savedMode) ? savedMode : 'photo';
         state.style = pref('style_' + state.mode, 'none');
         state.ratio = pref('ratio', '1:1');
         if (!RATIOS.includes(state.ratio)) state.ratio = '1:1';
