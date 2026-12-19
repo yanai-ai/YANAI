@@ -1,0 +1,92 @@
+{
+  "name": "yanai-ai",
+  "productName": "Yanai AI",
+  "version": "1.0.0",
+  "description": "Yanai AI - open source AI chatbot (website) and Yanai Code coding agent (desktop app)",
+  "main": "main.js",
+  "author": "yanai-ai",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9",
+    "pptxgenjs": "^4.0.1"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "chat.yanai.desktop",
+    "productName": "Yanai AI",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "app.js",
+      "early.js",
+      "styles.css",
+      "icon.svg",
+      "icon.png",
+      "vendor/**/*",
+      "logo.svg",
+      "images.js",
+      "manifest.webmanifest",
+      "sw.js",
+      "favicon-32.png",
+      "icon-180.png",
+      "coder-host.js",
+      "code.html",
+      "code.js",
+      "code.css",
+      "lib/**/*"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "yanai-ai",
+        "repo": "YANAI"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "icon.png",
+      "artifactName": "Yanai-AI-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": "universal"
+        },
+        {
+          "target": "zip",
+          "arch": "universal"
+        }
+      ],
+      "icon": "icon.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "Yanai-AI-Mac.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "icon.png",
+      "category": "Utility",
+      "artifactName": "Yanai-AI-Linux.${ext}"
+    }
+  }
+}

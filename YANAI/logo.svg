@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/>
+<path d="M 58 18 C 48 31, 47 50, 61 68" fill="none" stroke="#000" stroke-width="3.4" stroke-linecap="round"/>
+<circle cx="34" cy="34" r="3.2" fill="#000"/></mask></defs>
+<path fill="#CDD2DA" d="M 50 66 C 53 74, 50 82, 42 87 C 45 80, 45 74, 43 67 Z"/>
+<path mask="url(#m)" fill="#8B919D" d="
+M 44 10
+C 58 7, 74 9, 84 16
+C 95 24, 98 40, 95 54
+C 93 66, 88 77, 81 83
+C 78 85, 75 84, 73 81
+C 70 76, 67 73, 62 71
+C 56 68, 50 66, 45 64
+C 40 67, 36.5 72, 35 80
+C 33 91, 25 97, 16 96
+C 7 95, 2 88, 4 81
+C 5 77, 9 75, 12 77.5
+C 14 79.5, 14 84, 18 85
+C 22 86, 24.5 82, 24.5 76
+C 24.5 66, 20 56, 19 46
+C 18 26, 28 13, 44 10 Z"/>
+</svg>
