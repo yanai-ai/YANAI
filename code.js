@@ -68,7 +68,7 @@
     // ======================================================================
     const DEFAULT_SETTINGS = {
         steps: 40, maxOut: 8192, ctx: 0, effort: 'medium', autoPreview: true, mode: 'edits',
-        model: '', ollamaUrl: 'http://localhost:11434/v1', customUrl: '', customModels: ''
+        model: ''
     };
     const settings = Object.assign({}, DEFAULT_SETTINGS, sjson('yanai_code_settings', {}));
     function saveSettings() { sset('yanai_code_settings', JSON.stringify(settings)); }
@@ -91,22 +91,9 @@
                 { id: 'nvidia/nemotron-3.5-lightning:free', name: 'Nvidia Nemotron 3.5 Lightning' }
             ]
         },
-        ollama: {
-            label: 'Ollama (local)', keyName: '', needsKey: false, ctxDefault: 16000,
-            base: () => (settings.ollamaUrl || DEFAULT_SETTINGS.ollamaUrl).replace(/\/+$/, ''), defaults: []
-        },
-        custom: {
-            label: 'Custom endpoint', keyName: 'yanai_code_custom_key', needsKey: false, ctxDefault: 32000,
-            base: () => String(settings.customUrl || '').replace(/\/+$/, ''), defaults: []
-        }
     };
     function providerKey(pid) { const p = PROVIDERS[pid]; return p && p.keyName ? cleanKey(sget(p.keyName)) : ''; }
-    function providerReady(pid) {
-        if (pid === 'groq' || pid === 'openrouter') return !!providerKey(pid);
-        if (pid === 'custom') return !!settings.customUrl;
-        if (pid === 'ollama') return !!(modelCache.ollama && modelCache.ollama.list && modelCache.ollama.list.length);
-        return false;
-    }
+    function providerReady(pid) { return !!PROVIDERS[pid] && !!providerKey(pid); }
     function anyProviderReady() { return Object.keys(PROVIDERS).some(providerReady); }
 
     const modelCache = sjson('yanai_code_models', {});
@@ -143,22 +130,14 @@
     function modelsFor(pid) {
         const p = PROVIDERS[pid];
         const cached = modelCache[pid] && modelCache[pid].list;
-        let list = [];
-        if (cached && cached.length) {
-            const ids = new Set(cached.map((m) => m.id));
-            const pinned = p.defaults.filter((d) => ids.has(d.id)).map((d) => Object.assign({}, cached.find((m) => m.id === d.id), { name: d.name, pinned: true }));
-            list = pinned.concat(cached.filter((m) => !p.defaults.some((d) => d.id === m.id)));
-        } else list = p.defaults.map((d) => Object.assign({ pinned: true }, d));
-        if (pid === 'custom' && settings.customModels) {
-            settings.customModels.split(',').map((s) => s.trim()).filter(Boolean).forEach((id) => { if (!list.some((m) => m.id === id)) list.unshift({ id, name: id }); });
-        }
-        return list;
+        // Only the original Yanai models are offered; the provider's list just adds context sizes.
+        return p.defaults.map((d) => Object.assign({}, (cached || []).find((m) => m.id === d.id), d));
     }
     function currentModel() {
         let [pid, ...rest] = String(settings.model || '').split('|');
         let id = rest.join('|');
         if (!pid || !PROVIDERS[pid] || !id || !providerReady(pid)) {
-            for (const p of ['groq', 'openrouter', 'ollama', 'custom']) {
+            for (const p of ['groq', 'openrouter']) {
                 if (providerReady(p)) { const l = modelsFor(p); if (l.length) { pid = p; id = l[0].id; break; } }
             }
             if (!pid || !id || !PROVIDERS[pid]) return null;
@@ -354,7 +333,7 @@
         const keyNote = $('welcome-key');
         const ready = anyProviderReady();
         keyNote.classList.toggle('hidden', ready);
-        keyNote.innerHTML = 'To start, add a free <a href="#" data-action="settings">Groq or OpenRouter key</a>, or run models locally with Ollama.';
+        keyNote.innerHTML = 'To start, add a free <a href="#" data-action="settings">Groq or OpenRouter key</a>.';
         $('key-dot').classList.toggle('missing', !ready);
         renderModelLabel();
         renderModeLabel();
@@ -817,7 +796,7 @@
             res = await fetch(p.base() + '/chat/completions', { method: 'POST', headers, body: JSON.stringify(body), signal });
         } catch (e) {
             if (isAbort(e)) throw e;
-            throw new ApiError(model.pid === 'ollama' ? 'Could not reach Ollama. Is it running? (ollama serve)' : `Could not reach ${p.label}. Check your internet connection.`, 0, { network: true });
+            throw new ApiError(`Could not reach ${p.label}. Check your internet connection.`, 0, { network: true });
         }
         if (model.pid === 'groq') {
             const tpm = Number(res.headers.get('x-ratelimit-limit-tokens'));
@@ -959,7 +938,7 @@
         if (e.status === 401 || e.status === 403) return { text: `${label} rejected your API key. Check it in Settings.`, settings: true };
         if (/tool|function/i.test(msg) && /support/i.test(msg)) return { text: `"${model.name}" does not support tool use, which Yanai Code needs. Choose a different model.` };
         if (e.status === 404 || /model.*(not found|does not exist|decommissioned)|no endpoints found/i.test(msg)) return { text: `${label} could not find the model "${model.id}". Pick another model from the menu below the input.` };
-        if (e.status === 429) return { text: `${label} rate limit reached: ${msg.slice(0, 220)}${model.pid === 'openrouter' ? '\nOpenRouter free models allow about 50 requests a day (1000 after a one-time $10 credit). Try Groq or a local Ollama model.' : ''}` };
+        if (e.status === 429) return { text: `${label} rate limit reached: ${msg.slice(0, 220)}${model.pid === 'openrouter' ? '\nOpenRouter free models allow about 50 requests a day (1000 after a one-time $10 credit). Try a Groq model.' : ''}` };
         return { text: `${label}: ${msg}` };
     }
 
@@ -1040,7 +1019,7 @@
         if (!S.ws) { toast('Open a project folder first.', 'error'); return; }
         if (S.running) { S.queue.push(text); updateButtons(); return; }
         const model = currentModel();
-        if (!model) { openSettings(); toast('Add an API key or set up Ollama to choose a model.', 'error'); return; }
+        if (!model) { openSettings(); toast('Add a Groq or OpenRouter key to choose a model.', 'error'); return; }
         const s = S.session;
         if (!s.messages.length) s.title = text.replace(/\s+/g, ' ').slice(0, 64);
         s.messages.push({ role: 'user', content: text, ts: Date.now() });
@@ -1877,30 +1856,13 @@
         for (const pid of Object.keys(PROVIDERS)) {
             const p = PROVIDERS[pid];
             if (!providerReady(pid)) continue;
-            html += `<div class="pop-group"><span>${esc(p.label)}</span><span class="link-btn" data-refresh-models="${pid}">Refresh</span></div>`;
-            const list = modelsFor(pid);
-            if (!list.length) html += '<div class="pop-empty">No models found. Press Refresh.</div>';
-            html += list.slice(0, 60).map((m) => `<button class="pop-item ${cur && cur.pid === pid && cur.id === m.id ? 'active' : ''}" data-model="${esc(pid + '|' + m.id)}">
+            html += `<div class="pop-group"><span>${esc(p.label)}</span></div>`;
+            html += modelsFor(pid).map((m) => `<button class="pop-item ${cur && cur.pid === pid && cur.id === m.id ? 'active' : ''}" data-model="${esc(pid + '|' + m.id)}">
                 <span>${esc(m.name)}</span><small>${esc(m.id)}${m.ctx ? ` · ${Math.round(m.ctx / 1000)}K context` : ''}</small></button>`).join('');
         }
         if (!html) html = '<div class="pop-empty">No model provider is set up yet.</div>';
-        const pids = Object.keys(PROVIDERS).filter(providerReady);
-        if (pids.length) {
-            html += `<div class="pop-group"><span>Other model ID</span></div><form class="pop-custom" id="custom-model-form">
-                <select class="field" id="custom-model-pid" style="width:7.5rem">${pids.map((p) => `<option value="${p}" ${cur && cur.pid === p ? 'selected' : ''}>${esc(PROVIDERS[p].label)}</option>`).join('')}</select>
-                <input class="field mono" id="custom-model-id" placeholder="provider/model-id"><button class="btn btn-sm">Use</button></form>`;
-        }
-        html += '<div class="pop-group"><span class="link-btn" data-action="settings">Set up providers…</span></div>';
+        html += '<div class="pop-group"><span class="link-btn" data-action="settings">API keys…</span></div>';
         $('model-menu').innerHTML = html;
-        $('custom-model-form') && ($('custom-model-form').onsubmit = (e) => {
-            e.preventDefault();
-            const pid = $('custom-model-pid').value, id = $('custom-model-id').value.trim();
-            if (!id) return;
-            modelCache[pid] = modelCache[pid] || { at: 0, list: [] };
-            if (!modelCache[pid].list.some((m) => m.id === id)) modelCache[pid].list.unshift({ id, name: id });
-            saveModelCache();
-            selectModel(pid + '|' + id);
-        });
     }
     function selectModel(v) {
         settings.model = v; saveSettings();
@@ -1909,11 +1871,8 @@
         renderCtx(currentModel());
     }
     async function refreshModels(pid, quiet) {
-        try { await fetchModels(pid); if (!quiet) toast(`${PROVIDERS[pid].label}: ${modelCache[pid].list.length} models`, 'success'); }
-        catch (e) {
-            if (pid === 'ollama' && modelCache.ollama) { delete modelCache.ollama; saveModelCache(); }
-            if (!quiet) toast(e.message, 'error');
-        }
+        try { await fetchModels(pid); }
+        catch (e) { if (!quiet) toast(e.message, 'error'); }
         if (!$('model-menu').classList.contains('hidden')) renderModelMenu();
         renderShell();
     }
@@ -1925,10 +1884,6 @@
         closePopovers();
         $('set-groq').value = sget('yanai_groq_key') || '';
         $('set-openrouter').value = sget('yanai_or_key') || '';
-        $('set-ollama').value = settings.ollamaUrl || '';
-        $('set-custom-url').value = settings.customUrl || '';
-        $('set-custom-key').value = sget('yanai_code_custom_key') || '';
-        $('set-custom-models').value = settings.customModels || '';
         $('set-steps').value = settings.steps;
         $('set-maxout').value = settings.maxOut;
         $('set-ctx').value = settings.ctx;
@@ -1946,10 +1901,6 @@
         const put = (k, v) => { const val = cleanKey(v); if (val) sset(k, val); else if (NATIVE) NATIVE.storageRemove(k); else localStorage.removeItem(k); };
         put('yanai_groq_key', $('set-groq').value);
         put('yanai_or_key', $('set-openrouter').value);
-        put('yanai_code_custom_key', $('set-custom-key').value);
-        settings.ollamaUrl = $('set-ollama').value.trim() || DEFAULT_SETTINGS.ollamaUrl;
-        settings.customUrl = $('set-custom-url').value.trim();
-        settings.customModels = $('set-custom-models').value.trim();
         settings.steps = Math.max(5, Math.min(Number($('set-steps').value) || 40, 200));
         settings.maxOut = Math.max(1024, Math.min(Number($('set-maxout').value) || 8192, 65536));
         settings.ctx = Math.max(0, Number($('set-ctx').value) || 0);
@@ -1961,8 +1912,7 @@
         readSettingsForm();
         closeSettings();
         toast('Settings saved.', 'success');
-        for (const pid of ['groq', 'openrouter', 'custom']) if (providerReady(pid)) refreshModels(pid, true);
-        refreshModels('ollama', true);
+        for (const pid of ['groq', 'openrouter']) if (providerReady(pid)) refreshModels(pid, true);
         renderShell();
     }
     async function testProvider(pid) {
@@ -1971,7 +1921,8 @@
         out.textContent = `Testing ${PROVIDERS[pid].label}…`;
         try {
             const list = await fetchModels(pid);
-            out.textContent = `${PROVIDERS[pid].label} works: ${list.length} models available${pid === 'openrouter' ? ' (free, with tool support)' : ''}.`;
+            const have = PROVIDERS[pid].defaults.filter((d) => list.some((m) => m.id === d.id)).length;
+            out.textContent = `${PROVIDERS[pid].label} key works (${have} of ${PROVIDERS[pid].defaults.length} Yanai models available).`;
         } catch (e) { out.textContent = `${PROVIDERS[pid].label}: ${e.message}`; }
         renderShell();
     }
@@ -2108,8 +2059,6 @@
             if (root) { closePopovers(); openRoot(root.dataset.root); return; }
             const model = t.closest('[data-model]');
             if (model) { selectModel(model.dataset.model); return; }
-            const rm = t.closest('[data-refresh-models]');
-            if (rm) { rm.textContent = 'Loading…'; refreshModels(rm.dataset.refreshModels); return; }
             const mode = t.closest('[data-mode]');
             if (mode) { settings.mode = mode.dataset.mode; saveSettings(); renderModeLabel(); closePopovers(); return; }
             const theme = t.closest('[data-theme]');
@@ -2226,9 +2175,8 @@
                 await useWorkspace(ws, s ? { sessionId: s.id } : {});
             } catch (e) { renderShell(); }
         } else renderShell();
-        // Discover local Ollama models quietly, and refresh stale model lists.
-        refreshModels('ollama', true);
-        for (const pid of ['groq', 'openrouter', 'custom']) {
+        // Refresh stale model info (context sizes) quietly.
+        for (const pid of ['groq', 'openrouter']) {
             const c = modelCache[pid];
             if (providerReady(pid) && (!c || Date.now() - c.at > 12 * 3600e3)) refreshModels(pid, true);
         }

@@ -9,7 +9,7 @@ The desktop app is **Yanai Code**, an AI coding agent in the style of Claude Cod
 - Makes real PowerPoint decks (`.pptx`), renders HTML animations to MP4/WebM video, and exports PDFs
 - Preview, Files and Terminal tabs; sessions saved per project; rewind any message to undo its file changes
 - Permission modes: ask before edits, ask before commands (default), or full auto
-- Models: your free Groq or OpenRouter key (shared with the website), local models through Ollama, or any OpenAI-compatible endpoint
+- Models: the same 5 models as the website (GPT-OSS 120B, GPT-OSS 20B and Qwen 3.8 27B on Groq; Nemotron 3.5 Super VL and Lightning on OpenRouter), using your free key shared with the website
 
 Download the latest version (rebuilt automatically on every push to `main`):
 

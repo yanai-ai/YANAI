@@ -211,22 +211,11 @@
         <div class="modal-body">
             <div class="set-section">
                 <h3>Model providers</h3>
-                <p class="muted">Keys are shared with Yanai Chat and stored encrypted on this computer. Free keys: <a href="#" data-ext="https://console.groq.com/keys">Groq</a> · <a href="#" data-ext="https://openrouter.ai/keys">OpenRouter</a>. Or run models on your own machine with <a href="#" data-ext="https://ollama.com/download">Ollama</a>, no key needed.</p>
+                <p class="muted">Keys are shared with Yanai Chat and stored encrypted on this computer. Free keys: <a href="#" data-ext="https://console.groq.com/keys">Groq</a> · <a href="#" data-ext="https://openrouter.ai/keys">OpenRouter</a>.</p>
                 <label class="field-label">Groq API key</label>
                 <div class="key-row"><input id="set-groq" type="password" class="field mono" placeholder="gsk_…" autocomplete="off"><button class="btn btn-sm" data-action="test-provider" data-provider="groq">Test</button></div>
                 <label class="field-label">OpenRouter API key</label>
                 <div class="key-row"><input id="set-openrouter" type="password" class="field mono" placeholder="sk-or-…" autocomplete="off"><button class="btn btn-sm" data-action="test-provider" data-provider="openrouter">Test</button></div>
-                <label class="field-label">Ollama server (local models)</label>
-                <div class="key-row"><input id="set-ollama" class="field mono" placeholder="http://localhost:11434/v1"><button class="btn btn-sm" data-action="test-provider" data-provider="ollama">Test</button></div>
-                <details class="set-details">
-                    <summary>Custom OpenAI-compatible endpoint</summary>
-                    <label class="field-label">Base URL</label>
-                    <input id="set-custom-url" class="field mono" placeholder="https://api.example.com/v1">
-                    <label class="field-label">API key</label>
-                    <div class="key-row"><input id="set-custom-key" type="password" class="field mono" placeholder="optional" autocomplete="off"><button class="btn btn-sm" data-action="test-provider" data-provider="custom">Test</button></div>
-                    <label class="field-label">Model IDs (comma separated, optional)</label>
-                    <input id="set-custom-models" class="field mono" placeholder="model-a, model-b">
-                </details>
                 <div id="set-test-result" class="set-test muted"></div>
             </div>
             <div class="set-section">
