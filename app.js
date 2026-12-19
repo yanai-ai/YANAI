@@ -899,9 +899,12 @@ function startRateTicker() {
 // Desktop app: the worker file bundled in vendor/ alongside pdf.min.js.
 // Website: pdf.min.js itself comes from a CDN there, so its matching worker
 // version must too, rather than a local vendor/ file that doesn't exist.
-pdfjsLib.GlobalWorkerOptions.workerSrc = window.yanaiNative
-    ? 'vendor/pdf.worker.min.js'
-    : 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+// Guarded: if the CDN script is blocked or offline, the rest of the app must still start.
+if (window.pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = window.yanaiNative
+        ? 'vendor/pdf.worker.min.js'
+        : 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
 
 function setBrandColor(themeKey) {
     const theme = THEMES[themeKey];
@@ -2408,6 +2411,7 @@ async function extractTextFromFile(file) {
     const type = (file.type || '').toLowerCase();
 
     if (type === 'application/pdf' || name.endsWith('.pdf')) {
+        if (!window.pdfjsLib) throw new Error('The PDF reader could not load. Check your connection, reload the page and try again.');
         const arrayBuffer = await file.arrayBuffer();
         const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
         let text = '';
@@ -2423,6 +2427,7 @@ async function extractTextFromFile(file) {
     }
 
     if (name.endsWith('.docx') || type.indexOf('wordprocessingml') !== -1) {
+        if (!window.mammoth) throw new Error('The Word reader could not load. Check your connection, reload the page and try again.');
         const arrayBuffer = await file.arrayBuffer();
         const result = await mammoth.extractRawText({ arrayBuffer });
         if (!result.value || !result.value.trim()) throw new Error('No readable text was found in this .docx file.');
@@ -2852,7 +2857,8 @@ function renderMarkdown(text) {
             FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick']
         });
     }
-    return html;
+    // Without the sanitizer, never inject model-written HTML: show it as plain text.
+    return escapeHtml(source).replace(/\n/g, '<br>');
 }
 
 function enhanceRenderedContent(root) {

@@ -1,7 +1,16 @@
 # YANAI ASSIST
-Web app: https://yanai-ai.github.io/YANAI/
+Web app (chat, image studio): https://yanai-ai.github.io/YANAI/
 
-## Desktop app
+## Desktop app: Yanai Code
+The desktop app is **Yanai Code**, an AI coding agent in the style of Claude Code. Open a project folder and describe what you want; it plans, writes the files, runs commands and shows the result in a live preview on the right.
+
+- Builds apps, games and websites, and previews them instantly (console errors are fed back so it can fix them)
+- Runs shell commands and dev servers (`npm run dev` and friends open in the preview automatically)
+- Makes real PowerPoint decks (`.pptx`), renders HTML animations to MP4/WebM video, and exports PDFs
+- Preview, Files and Terminal tabs; sessions saved per project; rewind any message to undo its file changes
+- Permission modes: ask before edits, ask before commands (default), or full auto
+- Models: your free Groq or OpenRouter key (shared with the website), local models through Ollama, or any OpenAI-compatible endpoint
+
 Download the latest version (rebuilt automatically on every push to `main`):
 
 - Windows: https://github.com/yanai-ai/YANAI/releases/latest/download/Yanai-AI-Setup.exe
@@ -10,3 +19,9 @@ Download the latest version (rebuilt automatically on every push to `main`):
 - All files: https://github.com/yanai-ai/YANAI/releases/latest
 
 The app is not code-signed, so Windows may show a SmartScreen warning ("More info" > "Run anyway") and on Mac you right-click the app > Open the first time.
+
+### Files
+- `code.html`, `code.js`, `code.css`: the Yanai Code interface and agent (also refreshed from GitHub Pages at launch, like the website files)
+- `coder-host.js`: desktop-side file, terminal, preview, PowerPoint, video and PDF services
+- `lib/`: bundled browser libraries (markdown, syntax highlighting, MP4/WebM muxers)
+- Project notes for the agent: put a `YANAI.md` (or `AGENTS.md`) in a project folder and Yanai Code reads it as instructions.

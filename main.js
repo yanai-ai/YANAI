@@ -8,12 +8,17 @@ const RELEASES_URL = 'https://github.com/yanai-ai/YANAI/releases/latest';
 // arrive instantly without reinstalling. Only changes to this shell need an installer.
 const WEB_BASE = 'https://yanai-ai.github.io/YANAI/';
 const WEB_FILES = ['index.html', 'app.js', 'early.js', 'images.js', 'styles.css', 'logo.svg', 'icon.svg', 'icon.png',
-    'favicon-32.png', 'icon-180.png', 'manifest.webmanifest'];
+    'favicon-32.png', 'icon-180.png', 'manifest.webmanifest', 'code.html', 'code.js', 'code.css'];
+// The desktop app is Yanai Code (coding agent); the website keeps the regular chat.
+const START_PAGE = 'app://yanai/code.html';
+const coderHost = require('./coder-host');
 // Keys holding API secrets are encrypted with the OS keychain when available.
-const SECRET_KEYS = new Set(['yanai_or_key', 'yanai_groq_key']);
+const SECRET_KEYS = new Set(['yanai_or_key', 'yanai_groq_key', 'yanai_code_custom_key']);
 
 protocol.registerSchemesAsPrivileged([
-    { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
+    { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+    // Serves the open project folder to the preview pane (and to video/PDF export).
+    { scheme: coderHost.PREVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
 ]);
 
 let win = null;
@@ -114,7 +119,7 @@ function sendUpdate(status) {
 }
 
 function setupWebUpdates() {
-    ipcMain.on('yanai:reload', () => { if (win && !win.isDestroyed()) win.loadURL('app://yanai/index.html'); });
+    ipcMain.on('yanai:reload', () => { if (win && !win.isDestroyed()) win.loadURL(START_PAGE); });
     const check = async () => {
         if (await syncWebContent(15000)) sendUpdate({ state: 'web-ready' });
     };
@@ -146,17 +151,19 @@ function createWindow() {
         height: 860,
         minWidth: 720,
         minHeight: 520,
-        backgroundColor: '#000000',
+        backgroundColor: '#0b0b0d',
+        title: 'Yanai Code',
         icon: path.join(__dirname, 'icon.png'),
         autoHideMenuBar: true,
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             contextIsolation: true,
             nodeIntegration: false,
-            sandbox: false
+            sandbox: false,
+            plugins: true // built-in PDF viewer for previews
         }
     });
-    win.loadURL('app://yanai/index.html');
+    win.loadURL(START_PAGE);
     // External links open in the default browser, never inside the app window.
     win.webContents.setWindowOpenHandler(({ url }) => {
         if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -191,6 +198,14 @@ app.whenReady().then(async () => {
     // Let the page call the AI/search APIs it uses regardless of their CORS headers.
     session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
         const headers = details.responseHeaders || {};
+        if (details.url.startsWith(coderHost.PREVIEW_SCHEME + ':')) { cb({ responseHeaders: headers }); return; }
+        // Local dev servers (npm run dev, etc.) must be embeddable in the preview pane.
+        if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:|\/)/i.test(details.url)) {
+            for (const k of Object.keys(headers)) {
+                if (/^x-frame-options$/i.test(k)) delete headers[k];
+                if (/^content-security-policy$/i.test(k)) headers[k] = headers[k].map((v) => v.replace(/frame-ancestors[^;]*;?/gi, ''));
+            }
+        }
         if (!details.url.startsWith('app://')) {
             for (const k of Object.keys(headers)) {
                 if (/^access-control-allow-(origin|headers|methods)$/i.test(k)) delete headers[k];
@@ -202,6 +217,8 @@ app.whenReady().then(async () => {
         }
         cb({ responseHeaders: headers });
     });
+
+    coderHost.register({ getWin: () => win });
 
     webDir = path.join(app.getPath('userData'), 'web');
     if (app.isPackaged) await syncWebContent(3500);

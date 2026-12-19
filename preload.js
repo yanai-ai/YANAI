@@ -11,3 +11,16 @@ contextBridge.exposeInMainWorld('yanaiNative', {
     installUpdateNow: () => ipcRenderer.send('yanai:install-update'),
     openDownloadPage: (url) => ipcRenderer.send('yanai:open-external', url)
 });
+
+// Yanai Code (desktop coding workspace). Every call resolves to { ok, value } or { ok: false, error }.
+const CODER_CALLS = ['info', 'pick-folder', 'new-project', 'set-workspace', 'workspace', 'exists', 'list', 'read', 'read-raw',
+    'write', 'edit', 'delete', 'search', 'stat', 'preview-url', 'run', 'proc-output', 'proc-kill', 'proc-list', 'open-path',
+    'reveal', 'open-external', 'pptx', 'video-begin', 'video-frame', 'video-end', 'pdf', 'sessions-list', 'session-load',
+    'session-save', 'session-delete'];
+const coder = { apiVersion: 1 };
+CODER_CALLS.forEach((name) => {
+    coder[name.replace(/-([a-z])/g, (_m, c) => c.toUpperCase())] = (...args) => ipcRenderer.invoke('coder:' + name, ...args);
+});
+coder.onProcData = (cb) => ipcRenderer.on('coder:proc-data', (_e, id, chunk) => cb(id, chunk));
+coder.onProcExit = (cb) => ipcRenderer.on('coder:proc-exit', (_e, id, code) => cb(id, code));
+contextBridge.exposeInMainWorld('yanaiCoder', coder);

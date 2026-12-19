@@ -2,7 +2,7 @@
   "name": "yanai-ai",
   "productName": "Yanai AI",
   "version": "1.0.0",
-  "description": "Yanai AI - open source AI chatbot (desktop app)",
+  "description": "Yanai AI - open source AI chatbot (website) and Yanai Code coding agent (desktop app)",
   "main": "main.js",
   "author": "yanai-ai",
   "license": "MIT",
@@ -12,7 +12,8 @@
     "dist": "electron-builder"
   },
   "dependencies": {
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.3.9",
+    "pptxgenjs": "^4.0.1"
   },
   "devDependencies": {
     "electron": "^33.2.0",
@@ -39,7 +40,12 @@
       "manifest.webmanifest",
       "sw.js",
       "favicon-32.png",
-      "icon-180.png"
+      "icon-180.png",
+      "coder-host.js",
+      "code.html",
+      "code.js",
+      "code.css",
+      "lib/**/*"
     ],
     "publish": [
       {
