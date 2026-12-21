@@ -1,4 +1,4 @@
-# YANAI ASSIST
+# YANAI AI
 Web app (chat, image studio): https://yanai-ai.github.io/YANAI/
 <img width="1916" height="985" alt="image" src="https://github.com/user-attachments/assets/3ed65ad5-60db-4a97-9992-a0cd436cccbf" />
 
