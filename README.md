@@ -1,5 +1,6 @@
 # YANAI ASSIST
 Web app (chat, image studio): https://yanai-ai.github.io/YANAI/
+<img width="1916" height="985" alt="image" src="https://github.com/user-attachments/assets/3ed65ad5-60db-4a97-9992-a0cd436cccbf" />
 
 ## Desktop app: Yanai Code
 The desktop app is **Yanai Code**, an AI coding agent in the style of Claude Code. Open a project folder and describe what you want; it plans, writes the files, runs commands and shows the result in a live preview on the right.
