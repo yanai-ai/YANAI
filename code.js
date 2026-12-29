@@ -1376,15 +1376,15 @@ When done, reply with a short summary in Markdown: what you built or changed and
     // Agent: approvals and checkpoints
     // ======================================================================
     const FILE_WRITERS = ['write_file', 'append_file', 'edit_file', 'create_presentation', 'render_video', 'export_pdf', 'generate_image'];
+    // "Always allow" covers the exact command text in the exact folder the user saw, nothing broader.
+    // Matching on a prefix is not safe: the text goes to a shell, so "npm" would also cover "npm test && ...".
+    function commandKey(a) { return JSON.stringify([String(a.cwd || ''), String(a.command || '')]); }
     function needsApproval(name, a) {
         const mode = settings.mode;
         if (mode === 'auto') return false;
         if (FILE_WRITERS.includes(name)) return mode === 'ask';
         if (name === 'delete_file') return true;
-        if (name === 'run_command') {
-            const first = String(a.command || '').trim().split(/\s+/)[0];
-            return !(S.session.allowCmds || []).includes(first);
-        }
+        if (name === 'run_command') return !(S.session.allowCmds || []).includes(commandKey(a));
         return false;
     }
     function askApproval(call, name, a, signal) {
@@ -1392,14 +1392,13 @@ When done, reply with a short summary in Markdown: what you built or changed and
             const el = blockFor(call.id);
             setBlockStatus(call.id, 'waiting', 'needs approval');
             setStatus('Waiting for your approval');
-            if (!el) { resolve('allow'); return; }
+            if (!el) { resolve('deny'); return; } // nowhere to ask, so do not run it
             el.classList.add('open');
             const box = document.createElement('div');
             box.className = 'approve';
-            const first = String(a.command || '').trim().split(/\s+/)[0];
-            const q = name === 'run_command' ? `Run <code>${esc(String(a.command).slice(0, 300))}</code>?`
+            const q = name === 'run_command' ? `Run <code class="approve-cmd">${esc(a.command)}</code>${a.cwd ? ` in <code>${esc(a.cwd)}</code>` : ''}?`
                 : name === 'delete_file' ? `Delete <code>${esc(a.path)}</code>?` : `Allow Yanai to ${name === 'edit_file' ? 'edit' : 'write'} <code>${esc(a.path || a.output || '')}</code>?`;
-            const always = name === 'run_command' ? `Always allow <code>${esc(first)}</code> in this session` : 'Allow all edits';
+            const always = name === 'run_command' ? 'Always allow this exact command in this session' : 'Allow all edits';
             box.innerHTML = `<div class="approve-q">${q}</div>
                 <button class="btn btn-sm btn-primary" data-ans="allow">Allow</button>
                 <button class="btn btn-sm" data-ans="always">${always}</button>
@@ -1414,7 +1413,7 @@ When done, reply with a short summary in Markdown: what you built or changed and
                 if (!b) return;
                 const ans = b.dataset.ans;
                 if (ans === 'always') {
-                    if (name === 'run_command') { S.session.allowCmds = (S.session.allowCmds || []).concat(first); }
+                    if (name === 'run_command') { S.session.allowCmds = (S.session.allowCmds || []).concat(commandKey(a)); }
                     else { settings.mode = 'edits'; saveSettings(); renderModeLabel(); }
                 }
                 done(ans === 'deny' ? 'deny' : 'allow');
