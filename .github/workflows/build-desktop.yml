@@ -16,7 +16,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A failing test stops the build, and with it the release.
+  test:
+    uses: ./.github/workflows/test.yml
+
   build:
+    needs: test
     strategy:
       fail-fast: true
       matrix:
@@ -27,6 +32,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Windows and Linux already ran these in the test job.
+      - name: Run the tests on macOS
+        if: runner.os == 'macOS'
+        run: npm test
       - name: Bundle the PDF worker (offline PDF reading in the app)
         shell: bash
         run: |
