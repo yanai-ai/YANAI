@@ -12,24 +12,36 @@ function loadAgent() {
     const src = fs.readFileSync(path.join(REPO, 'code.js'), 'utf8');
     const start = /\binit\(\);\s*\}\)\(\);\s*$/;
     assert.match(src, start, 'code.js no longer ends with init(); update this helper');
-    const element = { textContent: '', querySelector: () => null };
+    // One stand-in for every page element; click handlers are kept so a test can press a button.
+    const clicks = [];
+    const element = {
+        style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+        appendChild() {}, remove() {}, querySelector: () => element, querySelectorAll: () => [],
+        addEventListener: (type, fn) => { if (type === 'click') clicks.push(fn); }
+    };
     const window = { addEventListener() {} };
     const sandbox = {
         window, CSS: { escape: String }, console, setTimeout, clearTimeout, URL, TextDecoder, AbortController,
         localStorage: { getItem: () => null, setItem() {} },
         document: { getElementById: () => element, createElement: () => element, addEventListener() {} }
     };
-    const exported = 'window.agent = { S, settings, newSession, needsApproval, buildRequest, repairToolPairs, tokens, textToolCalls }; })();';
+    const exported = 'window.agent = { S, settings, newSession, needsApproval, askApproval, buildRequest, repairToolPairs, tokens, textToolCalls }; })();';
     vm.runInNewContext(src.replace(start, () => exported), sandbox, { filename: 'code.js' });
     const agent = window.agent;
     agent.S.session = agent.newSession('/project');
     agent.S.ws = { root: '/project', name: 'project' };
     agent.S.info = { platform: 'linux' };
+    // Shows the approval question for a command and presses "Always allow".
+    agent.alwaysAllow = (args) => {
+        const answer = agent.askApproval(call('q', 'run_command', args), 'run_command', args, new AbortController().signal);
+        clicks.at(-1)({ target: { closest: () => ({ dataset: { ans: 'always' } }) } });
+        return answer;
+    };
     return agent;
 }
 const call = (id, name, args) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
 
-test('commands and deletions need approval unless the user turned that off', () => {
+test('commands and deletions need approval unless the user turned that off', async () => {
     const a = loadAgent();
     const asks = (name, args) => a.needsApproval(name, args || {});
     assert.equal(a.settings.mode, 'edits', 'default mode');
@@ -38,7 +50,7 @@ test('commands and deletions need approval unless the user turned that off', () 
     assert.equal(asks('edit_file', { path: 'a.txt' }), false);
     assert.equal(asks('read_file', { path: 'a.txt' }), false);
 
-    a.S.session.allowCmds = ['npm'];
+    assert.equal(await a.alwaysAllow({ command: 'npm test' }), 'allow');
     assert.equal(asks('run_command', { command: 'npm test' }), false);
     assert.equal(asks('run_command', { command: 'git push' }), true);
 
