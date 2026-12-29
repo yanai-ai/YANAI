@@ -235,6 +235,7 @@ html.msg-wide .transcript { max-width: 64rem; }
 .approve { border-top: 1px solid var(--border); padding: .6rem .7rem; display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; background: color-mix(in srgb, var(--warn) 7%, var(--surface)); }
 .approve-q { width: 100%; font-size: .78rem; color: var(--text-2); }
 .approve-q code { font-family: var(--mono); background: var(--surface-2); padding: .05rem .3rem; border-radius: .3rem; }
+.approve-q .approve-cmd { display: block; margin: .25rem 0; max-height: 14rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .media-thumb { display: block; max-width: 100%; max-height: 14rem; margin: .6rem auto; border-radius: .5rem; }
 .slides-mini { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .5rem; padding: .6rem; }
 
